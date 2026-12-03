@@ -78,44 +78,38 @@ pub struct UserOperation {
     #[serde(
         rename = "eip7702Auth",
         default,
-        skip_serializing_if = "Authorization::is_none"
+        skip_serializing_if = "Eip7702Auth::is_none"
     )]
-    pub authorization: Authorization,
+    pub authorization: Eip7702Auth,
 
     #[cfg_attr(js, tsify(type = "`0x${string}`"))]
     pub signature: Bytes,
 }
 
-/// Eip-7702 authorization
+/// An EIP-7702 authorization delegating the sender, if any.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum Authorization {
+pub enum Eip7702Auth {
     #[default]
     None,
-    SignedEip7702(alloy::eips::eip7702::SignedAuthorization),
-    Eip7702(alloy::eips::eip7702::Authorization),
+    Signed(alloy::eips::eip7702::SignedAuthorization),
+    Unsigned(alloy::eips::eip7702::Authorization),
 }
 
-impl Authorization {
+impl Eip7702Auth {
     fn is_none(&self) -> bool {
-        matches!(self, Authorization::None)
+        matches!(self, Eip7702Auth::None)
     }
 }
 
-/// A submitted user operation hash.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(js, derive(tsify::Tsify))]
-#[cfg_attr(js, tsify(into_wasm_abi, from_wasm_abi, type = "`0x${string}`"))]
-pub struct UserOperationHash(pub B256);
-
-/// Gas estimates returned by `eth_estimateUserOperationGas`.
+/// Gas limits returned by `eth_estimateUserOperationGas`.
 ///
 /// EntryPoint 0.7 & 0.8
 #[derive(Debug, Copy, Clone, Serialize, Deserialize)]
 #[cfg_attr(js, derive(tsify::Tsify))]
 #[cfg_attr(js, tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "camelCase")]
-pub struct UserOperationGasEstimate {
+pub struct UserOperationGasLimits {
     #[serde(with = "alloy::serde::quantity")]
     #[cfg_attr(js, tsify(type = "`0x${string}`"))]
     pub pre_verification_gas: u128,
@@ -135,14 +129,6 @@ pub struct UserOperationGasEstimate {
     #[serde(default, with = "alloy::serde::quantity::opt")]
     #[cfg_attr(js, tsify(type = "`0x${string}`"))]
     pub paymaster_post_op_gas_limit: Option<u128>,
-
-    #[serde(with = "alloy::serde::quantity")]
-    #[cfg_attr(js, tsify(type = "`0x${string}`"))]
-    pub max_fee_per_gas: u128,
-
-    #[serde(with = "alloy::serde::quantity")]
-    #[cfg_attr(js, tsify(type = "`0x${string}`"))]
-    pub max_priority_fee_per_gas: u128,
 }
 
 /// Receipt returned by `eth_getUserOperationReceipt`.
@@ -186,16 +172,38 @@ impl UserOperation {
         self.into()
     }
 
+    /// Returns this UserOperation's gas limits.
+    pub fn gas_limits(&self) -> UserOperationGasLimits {
+        UserOperationGasLimits {
+            pre_verification_gas: self.pre_verification_gas,
+            verification_gas_limit: self.verification_gas_limit,
+            call_gas_limit: self.call_gas_limit,
+            paymaster_verification_gas_limit: self.paymaster_verification_gas_limit,
+            paymaster_post_op_gas_limit: self.paymaster_post_op_gas_limit,
+        }
+    }
+
+    /// Sets this UserOperation's gas limits.
+    pub fn set_gas_limits(&mut self, gas_limits: UserOperationGasLimits) {
+        self.pre_verification_gas = gas_limits.pre_verification_gas;
+        self.verification_gas_limit = gas_limits.verification_gas_limit;
+        self.call_gas_limit = gas_limits.call_gas_limit;
+        self.paymaster_verification_gas_limit = gas_limits.paymaster_verification_gas_limit;
+        self.paymaster_post_op_gas_limit = gas_limits.paymaster_post_op_gas_limit;
+    }
+
     /// Returns the total gas limit for this UserOperation, including paymaster gas limits if
     /// applicable.
     pub fn total_gas_limit(&self) -> u128 {
-        let mut total =
-            self.pre_verification_gas + self.verification_gas_limit + self.call_gas_limit;
+        let mut total = self
+            .pre_verification_gas
+            .saturating_add(self.verification_gas_limit)
+            .saturating_add(self.call_gas_limit);
         if let Some(paymaster_verification_gas_limit) = self.paymaster_verification_gas_limit {
-            total += paymaster_verification_gas_limit;
+            total = total.saturating_add(paymaster_verification_gas_limit);
         }
         if let Some(paymaster_post_op_gas_limit) = self.paymaster_post_op_gas_limit {
-            total += paymaster_post_op_gas_limit;
+            total = total.saturating_add(paymaster_post_op_gas_limit);
         }
         total
     }

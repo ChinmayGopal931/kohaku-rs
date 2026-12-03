@@ -2,11 +2,18 @@
 #![cfg_attr(docsrs, feature(doc_auto_cfg))]
 
 mod abis;
-pub mod builder;
-#[cfg(feature = "bundler")]
 pub mod bundler;
-pub mod entry_point;
-pub mod signable_user_operation;
-pub mod signed_user_operation;
+mod entry_point;
+mod signable_user_operation;
+mod signed_user_operation;
 pub mod smart_account;
-pub mod user_operation;
+mod user_operation;
+mod user_operation_request;
+
+pub use entry_point::{ENTRY_POINT_07, ENTRY_POINT_08};
+pub use signable_user_operation::{SignableUserOperation, SignableUserOperationError};
+pub use signed_user_operation::SignedUserOperation;
+pub use user_operation::{
+    Eip7702Auth, PackedUserOperation, UserOperation, UserOperationGasLimits, UserOperationReceipt,
+};
+pub use user_operation_request::UserOperationRequest;

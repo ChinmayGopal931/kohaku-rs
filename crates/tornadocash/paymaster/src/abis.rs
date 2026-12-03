@@ -4,6 +4,7 @@ sol!(
     #[sol(rpc)]
     contract TornadoPaymaster {
         function quoteWeiInToken(address feeToken, uint256 weiAmount) external view returns (uint256 tokenAmount);
+        function SIMULATE_SLOT() external view returns (bytes32);
     }
 
     struct TornadoPaymasterData {

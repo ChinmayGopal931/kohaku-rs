@@ -6,6 +6,7 @@ use alloy::{
 use crate::user_operation::UserOperation;
 
 sol! {
+    #[sol(rpc)]
     contract EntryPoint {
         function getNonce(address sender, uint192 key) external view returns (uint256 nonce);
 
@@ -78,25 +79,14 @@ fn pack_paymaster_and_data(
     post_op_gas_limit: Option<u128>,
     paymaster_data: Option<Bytes>,
 ) -> Bytes {
-    let (
-        Some(paymaster),
-        Some(verification_gas_limit),
-        Some(post_op_gas_limit),
-        Some(paymaster_data),
-    ) = (
-        paymaster,
-        verification_gas_limit,
-        post_op_gas_limit,
-        paymaster_data,
-    )
-    else {
+    let Some(paymaster) = paymaster else {
         return Bytes::new();
     };
 
     let mut data = Vec::new();
     data.extend_from_slice(paymaster.as_slice());
-    data.extend_from_slice(&verification_gas_limit.to_be_bytes());
-    data.extend_from_slice(&post_op_gas_limit.to_be_bytes());
-    data.extend_from_slice(&paymaster_data);
+    data.extend_from_slice(&verification_gas_limit.unwrap_or_default().to_be_bytes());
+    data.extend_from_slice(&post_op_gas_limit.unwrap_or_default().to_be_bytes());
+    data.extend_from_slice(&paymaster_data.unwrap_or_default());
     data.into()
 }

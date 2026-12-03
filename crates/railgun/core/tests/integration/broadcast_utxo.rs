@@ -21,13 +21,8 @@ use kohaku_railgun::{
 use kohaku_railgun_paymaster::RailgunUserOps;
 use kohaku_railgun_sync::RpcSyncer;
 use kohaku_userop_kit::{
-    bundler::Bundler,
-    smart_account::{
-        Call,
-        simple_7702_smart_account::{
-            SIMPLE_7702_ACCOUNT_IMPLEMENTATION_V08, Simple7702SmartAccount,
-        },
-    },
+    bundler::{Bundler, Pimlico},
+    smart_account::{Call, SIMPLE_7702_ACCOUNT_IMPLEMENTATION_V08, Simple7702Account},
 };
 use tracing_subscriber::EnvFilter;
 
@@ -92,6 +87,7 @@ async fn test_broadcast_utxo() -> Result<(), anyhow::Error> {
     .await?
     .spawn()
     .await?;
+    let bundler = Pimlico::new(alto.root());
 
     let syncer = Arc::new(
         RpcSyncer::new(chain.clone(), provider.clone())
@@ -131,7 +127,7 @@ async fn test_broadcast_utxo() -> Result<(), anyhow::Error> {
 
     // The recipient starts without gas ETH: the private fee note pays the paymaster.
     let owner = alloy::signers::local::PrivateKeySigner::random();
-    let smart_account = Simple7702SmartAccount::new(
+    let smart_account = Simple7702Account::new(
         provider.clone(),
         owner.address(),
         SIMPLE_7702_ACCOUNT_IMPLEMENTATION_V08,
@@ -153,7 +149,7 @@ async fn test_broadcast_utxo() -> Result<(), anyhow::Error> {
         )
         .await?;
     let calls = vec![Call {
-        target: chain.wrapped_base_token,
+        to: chain.wrapped_base_token,
         value: U256::ZERO,
         data: weth_contract
             .withdraw(U256::from(UNWRAP_AMOUNT))
@@ -164,7 +160,7 @@ async fn test_broadcast_utxo() -> Result<(), anyhow::Error> {
     let gas = RailgunUserOps::new(&mut railgun, provider.clone())
         .simulate_gas_limits(
             &spends,
-            &*alto,
+            &bundler,
             &smart_account,
             railgun_signer.clone(),
             chain.wrapped_base_token,
@@ -175,7 +171,7 @@ async fn test_broadcast_utxo() -> Result<(), anyhow::Error> {
     let (signable, report) = RailgunUserOps::new(&mut railgun, provider.clone())
         .prepare_userop_single_proof(
             &spends,
-            &*alto,
+            &bundler,
             &smart_account,
             railgun_signer.clone(),
             chain.wrapped_base_token,
@@ -187,13 +183,13 @@ async fn test_broadcast_utxo() -> Result<(), anyhow::Error> {
     assert!(report.fee > 0 && report.fee < initial_private - UNSHIELD_AMOUNT);
     assert_eq!(signable.user_op.paymaster, Some(paymaster));
     assert_eq!(
-        signable.total_gas_limit() * signable.user_op.max_fee_per_gas,
+        signable.user_op.total_gas_limit() * signable.user_op.max_fee_per_gas,
         report.fee
     );
 
     let signed = signable.sign(&owner).await?;
-    let hash = alto.send_user_operation(&signed).await?;
-    let receipt = alto.wait_for_receipt(hash).await?;
+    let pending = bundler.send_user_operation(&signed).await?;
+    let receipt = pending.get_receipt().await?;
     assert!(receipt.success);
 
     railgun.sync().await?;

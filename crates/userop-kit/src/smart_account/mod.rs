@@ -4,32 +4,34 @@ use alloy::{
     primitives::{Address, Bytes, U256, bytes},
     rpc::types::Authorization,
 };
-use alloy_sol_types::Eip712Domain;
 use serde::{Deserialize, Serialize};
 
 mod shared;
-pub mod simple_7702_smart_account;
-pub mod simple_account;
+mod simple_7702_account;
+mod simple_account;
 
-// A nonzero 65-byte signature used when estimating ECDSA account validation.
-pub(crate) const DUMMY_SIGNATURE: Bytes = bytes!(
+pub use simple_7702_account::{SIMPLE_7702_ACCOUNT_IMPLEMENTATION_V08, Simple7702Account};
+pub use simple_account::SimpleAccount;
+
+/// The conventional 65-byte stub signature for estimating ECDSA account validation.
+pub const ECDSA_STUB_SIGNATURE: Bytes = bytes!(
     "0xfffffffffffffffffffffffffffffff0000000000000000000000000000000007aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1c"
 );
 
 /// Requires thread-safe shared access outside WebAssembly.
 #[cfg(native)]
-pub trait MaybeSend: Sync {}
+pub trait MaybeSync: Sync {}
 #[cfg(native)]
-impl<T: Sync + ?Sized> MaybeSend for T {}
+impl<T: Sync + ?Sized> MaybeSync for T {}
 
 /// Allows single-threaded account implementations in WebAssembly.
 #[cfg(wasm)]
-pub trait MaybeSend {}
+pub trait MaybeSync {}
 #[cfg(wasm)]
-impl<T: ?Sized> MaybeSend for T {}
+impl<T: ?Sized> MaybeSync for T {}
 
 /// Initialization required before an account can execute its UserOperation.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountInit {
     /// Uses an existing account without deployment or delegation.
     None,
@@ -51,7 +53,7 @@ pub enum AccountInit {
 #[serde(rename_all = "camelCase")]
 pub struct Call {
     #[cfg_attr(js, tsify(type = "`0x${string}`"))]
-    pub target: Address,
+    pub to: Address,
     #[cfg_attr(js, tsify(type = "`0x${string}`"))]
     pub value: U256,
     #[cfg_attr(js, tsify(type = "`0x${string}`"))]
@@ -61,9 +63,9 @@ pub struct Call {
 /// Provides account initialization, nonce reads, and execution encoding.
 #[cfg_attr(native, async_trait::async_trait)]
 #[cfg_attr(wasm, async_trait::async_trait(?Send))]
-pub trait SmartAccount: MaybeSend {
-    /// Calls accepted by this account's execution ABI.
-    type Call;
+pub trait SmartAccount: MaybeSync {
+    /// One call in this account's execution ABI.
+    type Call: Clone + Send + Sync;
 
     /// Returns the UserOperation sender address.
     fn address(&self) -> Address;
@@ -71,8 +73,8 @@ pub trait SmartAccount: MaybeSend {
     /// Returns the account's ERC-4337 EntryPoint address.
     fn entry_point(&self) -> Address;
 
-    /// Returns the EIP-712 domain used to sign UserOperations.
-    fn domain(&self) -> Eip712Domain;
+    /// Returns the chain ID UserOperations are signed for.
+    fn chain_id(&self) -> u64;
 
     /// Reads the account's EntryPoint nonce.
     ///
@@ -87,10 +89,10 @@ pub trait SmartAccount: MaybeSend {
     async fn init(&self) -> Result<AccountInit, SmartAccountError>;
 
     /// Returns an estimation signature with the account's expected format.
-    fn dummy_signature(&self) -> Bytes;
+    fn stub_signature(&self) -> Bytes;
 
-    /// Encodes calls using the account's execution ABI.
-    fn abi_encode_call(call_data: &Self::Call) -> Bytes;
+    /// Encodes `calls` using the account's execution ABI.
+    fn encode_calls(calls: &[Self::Call]) -> Bytes;
 }
 
 /// An account state read or decoding failure.
@@ -99,6 +101,8 @@ pub trait SmartAccount: MaybeSend {
 pub enum SmartAccountError {
     #[error("Provider error: {0}")]
     ProviderError(#[from] alloy::transports::RpcError<alloy::transports::TransportErrorKind>),
+    #[error("Contract call error: {0}")]
+    ContractError(#[from] alloy::contract::Error),
     #[error(transparent)]
-    Other(#[from] anyhow::Error),
+    Other(Box<dyn std::error::Error + Send + Sync>),
 }

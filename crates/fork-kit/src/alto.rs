@@ -1,14 +1,13 @@
 //! 4337 bundler process management.
 
-use std::{ops::Deref, process::Stdio, time::Duration};
+use std::{process::Stdio, time::Duration};
 
 use alloy::{
     primitives::{Address, U256},
-    providers::{DynProvider, Provider},
+    providers::{DynProvider, Provider, RootProvider},
     signers::local::PrivateKeySigner,
 };
 use anyhow::bail;
-use kohaku_userop_kit::bundler::pimlico::PimlicoBundler;
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, BufReader},
     process::{Child, Command},
@@ -29,10 +28,10 @@ pub struct AltoBuilder {
     utility_private_key: String,
 }
 
-/// A running [`alto`](https://github.com/pimlicolabs/alto) process and a connected [`PimlicoBundler`].
+/// A running [`alto`](https://github.com/pimlicolabs/alto) process and a provider connected to it.
 pub struct AltoInstance {
     child: Child,
-    bundler: PimlicoBundler,
+    root: RootProvider,
 }
 
 impl AltoBuilder {
@@ -125,7 +124,7 @@ impl AltoBuilder {
         match timeout(READY_TIMEOUT, ready_rx).await {
             Ok(Ok(())) => Ok(AltoInstance {
                 child,
-                bundler: PimlicoBundler::new(format!("http://127.0.0.1:{port}").parse()?),
+                root: RootProvider::new_http(format!("http://127.0.0.1:{port}").parse()?),
             }),
             Ok(Err(_)) => {
                 let _ = child.start_kill();
@@ -136,6 +135,14 @@ impl AltoBuilder {
                 anyhow::bail!("timed out waiting for alto to start on port {port}")
             }
         }
+    }
+}
+
+impl AltoInstance {
+    /// The root provider connected to the alto process.
+    #[must_use]
+    pub fn root(&self) -> RootProvider {
+        self.root.clone()
     }
 }
 
@@ -162,14 +169,6 @@ async fn forward_lines(stream: impl AsyncRead + Unpin, label: &'static str) {
     let mut lines = BufReader::new(stream).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         tracing::info!("{label}: {line}");
-    }
-}
-
-impl Deref for AltoInstance {
-    type Target = PimlicoBundler;
-
-    fn deref(&self) -> &Self::Target {
-        &self.bundler
     }
 }
 

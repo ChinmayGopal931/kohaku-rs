@@ -7,26 +7,69 @@ use alloy::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    entry_point::entry_point_domain,
     signed_user_operation::SignedUserOperation,
-    user_operation::{Authorization, PackedUserOperation, UserOperation},
+    user_operation::{Eip7702Auth, PackedUserOperation, UserOperation},
 };
 
-/// A signable UserOperation, which includes the UserOperation data alongside the EntryPoint to
-/// which it will be sent.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// A signable `UserOperation`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignableUserOperation {
     pub user_op: UserOperation,
-    pub entry_point: Address,
-    pub(crate) domain: Eip712Domain,
+    entry_point: Address,
+    chain_id: u64,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum SignableUserOperationError {
+    #[error("Signer Error: {0}")]
+    Signer(#[from] alloy::signers::Error),
+    #[error("Signature Error: {0}")]
+    Signature(#[from] alloy::primitives::SignatureError),
+    #[error("EIP-7702 authorization is not signed")]
+    UnsignedAuthorization,
+    #[error("Recovered address {recovered} does not match owner {owner}")]
+    SignatureOwnerMismatch { owner: Address, recovered: Address },
 }
 
 impl SignableUserOperation {
-    /// Signs the UserOperation with the provided signer
-    pub async fn sign(
+    pub fn new(
+        user_op: UserOperation,
+        entry_point: Address,
+        chain_id: u64,
+    ) -> SignableUserOperation {
+        SignableUserOperation {
+            user_op,
+            entry_point,
+            chain_id,
+        }
+    }
+
+    /// Returns the 4337 EntryPoint address for this `UserOperation`.
+    pub fn entry_point(&self) -> Address {
+        self.entry_point
+    }
+
+    /// Computes the EIP-712 signing hash for this `UserOperation`.
+    pub fn signing_hash(&self) -> B256 {
+        PackedUserOperation::from(&self.user_op).eip712_signing_hash(&self.domain())
+    }
+
+    /// Returns the EIP-712 payload for external `UserOperation` signing.
+    pub fn typed_data(&self) -> TypedData {
+        TypedData::from_struct(
+            &PackedUserOperation::from(&self.user_op),
+            Some(self.domain()),
+        )
+    }
+
+    /// Signs the `UserOperation` with the provided signer.
+    pub async fn sign<S: Signer + ?Sized>(
         &self,
-        signer: &dyn Signer,
-    ) -> Result<SignedUserOperation, alloy::signers::Error> {
+        signer: &S,
+    ) -> Result<SignedUserOperation, SignableUserOperationError> {
         let mut user_op = self.user_op.clone();
 
         user_op.signature = signer
@@ -36,28 +79,20 @@ impl SignableUserOperation {
             .into();
 
         user_op.authorization = match user_op.authorization {
-            Authorization::Eip7702(auth) => {
+            Eip7702Auth::Unsigned(auth) => {
                 let auth_hash = auth.signature_hash();
                 let auth_sig = signer.sign_hash(&auth_hash).await?;
-                Authorization::SignedEip7702(auth.into_signed(auth_sig))
+                Eip7702Auth::Signed(auth.into_signed(auth_sig))
             }
-            Authorization::SignedEip7702(auth) => Authorization::SignedEip7702(auth),
-            Authorization::None => Authorization::None,
+            Eip7702Auth::Signed(auth) => Eip7702Auth::Signed(auth),
+            Eip7702Auth::None => Eip7702Auth::None,
         };
 
-        Ok(SignedUserOperation::new(
+        Ok(SignedUserOperation::new_unchecked(
             user_op,
             self.entry_point,
-            &self.domain,
+            self.chain_id,
         ))
-    }
-
-    /// Returns the EIP-712 payload for external UserOperation signing.
-    pub fn typed_data(&self) -> TypedData {
-        TypedData::from_struct(
-            &PackedUserOperation::from(&self.user_op),
-            Some(self.domain.clone()),
-        )
     }
 
     /// Attaches the owner's signature to this operation.
@@ -71,33 +106,29 @@ impl SignableUserOperation {
         mut self,
         owner: Address,
         signature: Signature,
-    ) -> anyhow::Result<SignedUserOperation> {
-        anyhow::ensure!(
-            signature.recover_address_from_prehash(&self.signing_hash())? == owner,
-            "UserOperation signature does not match the selected owner"
-        );
-        anyhow::ensure!(
-            !matches!(self.user_op.authorization, Authorization::Eip7702(_)),
-            "EIP-7702 authorization is still unsigned"
-        );
+    ) -> Result<SignedUserOperation, SignableUserOperationError> {
+        if signature.recover_address_from_prehash(&self.signing_hash())? != owner {
+            return Err(SignableUserOperationError::SignatureOwnerMismatch {
+                owner,
+                recovered: signature.recover_address_from_prehash(&self.signing_hash())?,
+            });
+        }
+
+        if matches!(self.user_op.authorization, Eip7702Auth::Unsigned(_)) {
+            return Err(SignableUserOperationError::UnsignedAuthorization);
+        }
+
         self.user_op.signature = signature.as_bytes().into();
 
-        Ok(SignedUserOperation::new(
+        Ok(SignedUserOperation::new_unchecked(
             self.user_op,
             self.entry_point,
-            &self.domain,
+            self.chain_id,
         ))
     }
 
-    /// Returns the total gas limit for this UserOperation, including paymaster gas limits if
-    /// applicable.
-    pub fn total_gas_limit(&self) -> u128 {
-        self.user_op.total_gas_limit()
-    }
-
-    /// Computes the EIP-712 signing hash for this UserOperation
-    pub fn signing_hash(&self) -> B256 {
-        PackedUserOperation::from(&self.user_op).eip712_signing_hash(&self.domain)
+    fn domain(&self) -> Eip712Domain {
+        entry_point_domain(self.entry_point, self.chain_id)
     }
 }
 
@@ -109,7 +140,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::entry_point::{ENTRY_POINT_08, entry_point_08_domain};
+    use crate::entry_point::ENTRY_POINT_08;
 
     #[test]
     fn test_pack() {
@@ -136,7 +167,7 @@ mod tests {
 
         let signing_hash = op.signing_hash();
         let signed = op.sign(&signer).await.unwrap();
-        let signature = signed.user_op.signature.clone();
+        let signature = signed.user_op().signature.clone();
         let signature = Signature::try_from(signature.as_ref()).expect("Invalid signature");
         insta::assert_debug_snapshot!(signature);
 
@@ -161,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn with_signature_preserves_the_separate_account_sender() {
+    fn into_signed_preserves_the_separate_account_sender() {
         let operation = test_user_operation();
         let sender = operation.user_op.sender;
         let owner = owner();
@@ -170,50 +201,45 @@ mod tests {
 
         let signed = operation.into_signed(owner.address(), signature).unwrap();
 
-        assert_eq!(signed.user_op.sender, sender);
-        assert_ne!(signed.user_op.sender, owner.address());
-        assert_eq!(signed.user_op.signature.as_ref(), signature.as_bytes());
+        assert_eq!(signed.user_op().sender, sender);
+        assert_ne!(signed.user_op().sender, owner.address());
+        assert_eq!(signed.user_op().signature.as_ref(), signature.as_bytes());
     }
 
     #[test]
-    fn with_signature_rejects_a_different_owner() {
+    fn into_signed_rejects_a_different_owner() {
         let operation = test_user_operation();
-        let signature = owner().sign_hash_sync(&operation.signing_hash()).unwrap();
+        let signer = owner();
+        let signature = signer.sign_hash_sync(&operation.signing_hash()).unwrap();
 
-        let error = operation.into_signed(Address::ZERO, signature).unwrap_err();
-
-        assert!(
-            error
-                .to_string()
-                .contains("does not match the selected owner")
-        );
+        assert!(matches!(
+            operation.into_signed(Address::ZERO, signature).unwrap_err(),
+            SignableUserOperationError::SignatureOwnerMismatch { recovered, owner }
+                if recovered == signer.address() && owner == Address::ZERO
+        ));
     }
 
     #[test]
-    fn with_signature_rejects_an_unsigned_authorization() {
+    fn into_signed_rejects_an_unsigned_authorization() {
         let mut operation = test_user_operation();
-        operation.user_op.authorization =
-            Authorization::Eip7702(alloy::rpc::types::Authorization {
-                chain_id: U256::from(1),
-                address: Address::repeat_byte(0x77),
-                nonce: 9,
-            });
+        operation.user_op.authorization = Eip7702Auth::Unsigned(alloy::rpc::types::Authorization {
+            chain_id: U256::from(1),
+            address: Address::repeat_byte(0x77),
+            nonce: 9,
+        });
         let owner = owner();
         let signature = owner.sign_hash_sync(&operation.signing_hash()).unwrap();
 
-        let error = operation
-            .into_signed(owner.address(), signature)
-            .unwrap_err();
-
-        assert!(
-            error
-                .to_string()
-                .contains("authorization is still unsigned")
-        );
+        assert!(matches!(
+            operation
+                .into_signed(owner.address(), signature)
+                .unwrap_err(),
+            SignableUserOperationError::UnsignedAuthorization,
+        ));
     }
 
     #[test]
-    fn with_signature_preserves_a_signed_authorization() {
+    fn into_signed_preserves_a_signed_authorization() {
         let mut operation = test_user_operation();
         let owner = owner();
         let authorization = alloy::rpc::types::Authorization {
@@ -224,15 +250,14 @@ mod tests {
         let signature = owner
             .sign_hash_sync(&authorization.signature_hash())
             .unwrap();
-        operation.user_op.authorization =
-            Authorization::SignedEip7702(authorization.into_signed(signature));
+        operation.user_op.authorization = Eip7702Auth::Signed(authorization.into_signed(signature));
         let signature = owner.sign_hash_sync(&operation.signing_hash()).unwrap();
 
         let signed = operation.into_signed(owner.address(), signature).unwrap();
 
         assert!(matches!(
-            signed.user_op.authorization,
-            Authorization::SignedEip7702(_)
+            signed.user_op().authorization,
+            Eip7702Auth::Signed(_)
         ));
     }
 
@@ -261,7 +286,7 @@ mod tests {
                 authorization: Default::default(),
             },
             entry_point: ENTRY_POINT_08,
-            domain: entry_point_08_domain(1),
+            chain_id: 1,
         }
     }
 }
