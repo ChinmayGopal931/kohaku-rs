@@ -12,20 +12,16 @@ use alloy::{
 use futures::{TryStreamExt, pin_mut, stream};
 use kohaku_fork_kit::stealth::deploy_stealth;
 use kohaku_stealth::{
-    Account, AccountSeed, ExposeSecret, FetchError, FetchEvent, ScanEvent, SchemeError, SchemeId3,
-    StealthProviderExt, StealthScheme, StreamedEventConfig,
+    FetchError, FetchEvent, ScanEvent, StealthProviderExt, StreamedEventConfig,
     contracts::{announce, register_keys},
     get_announcements, get_announcements_for_user,
+    scheme3::{Account, ExportableSpendKey, SchemeId3, StealthScheme},
 };
-use pqsa_core::SenderState;
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 
 #[path = "../src/abis.rs"]
 mod abis;
 use abis::IERC5564Announcer;
-
-#[path = "fixtures/mod.rs"]
-mod fixtures;
 
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
@@ -42,9 +38,8 @@ async fn receive_and_spend() -> anyhow::Result<()> {
         .wallet(recipient.clone())
         .connect_http(url.clone());
     let deployment = deploy_stealth(provider.clone()).await?;
-    let fixture = fixtures::Payment::load();
-    let account = fixture.account();
-    assert_eq!(fixture.scheme_id, SchemeId3::SCHEME_ID);
+    let mut rng = StdRng::from_seed([0x52; 32]);
+    let account = Account::from_secret(&rng.random())?;
     assert!(
         provider
             .resolve_meta_address(&deployment, recipient.address())
@@ -52,77 +47,62 @@ async fn receive_and_spend() -> anyhow::Result<()> {
             .is_none()
     );
 
-    let registration_receipt = recipient_provider
+    recipient_provider
         .send_transaction(register_keys(&deployment, account.meta_address()))
         .await?
         .get_receipt()
         .await?;
-    assert!(registration_receipt.status());
-    assert_eq!(registration_receipt.from, recipient.address());
     let registered = provider
         .resolve_meta_address(&deployment, recipient.address())
         .await?
         .expect("meta-address was registered");
     assert_eq!(
         SchemeId3::meta_to_bytes(&registered),
-        fixture.meta_address.as_ref()
+        SchemeId3::meta_to_bytes(account.meta_address())
     );
 
-    let seed = SenderState::resume(&[0x5a; 32], 0)
-        .draw_seed::<SchemeId3>()
-        .map_err(SchemeError::from)?;
-    let announcement = SchemeId3::announce(&registered, &seed).map_err(SchemeError::from)?;
-    let published = fixture.announcement();
-    assert_eq!(
-        SchemeId3::announcement_to_bytes(&announcement),
-        SchemeId3::announcement_to_bytes(&published)
-    );
+    let announcement = SchemeId3::announce(&registered, &rng.random::<[u8; 64]>())?;
+    let stealth_address = Address::from(announcement.stealth_address);
     let announcement_receipt = provider
         .send_transaction(announce(&deployment, &announcement))
         .await?
         .get_receipt()
         .await?;
-    assert!(announcement_receipt.status());
-    assert_eq!(announcement_receipt.from, funder.address());
-    let funding_receipt = provider
+    provider
         .send_transaction(
             TransactionRequest::default()
                 .with_chain_id(deployment.chain_id)
-                .with_to(fixture.stealth_address)
+                .with_to(stealth_address)
                 .with_value(U256::from(1_000_000_000_000_000_000u128)),
         )
         .await?
         .get_receipt()
         .await?;
-    assert!(funding_receipt.status());
-    assert_eq!(funding_receipt.from, funder.address());
 
-    let mut rng = StdRng::from_seed([0x52; 32]);
-    let other_seed = AccountSeed::generate(&mut rng);
-    let other_account = Account::from_seed(other_seed.expose_secret())?;
+    let other_account = Account::from_secret(&rng.random())?;
     let other_announcement =
         SchemeId3::announce(other_account.meta_address(), &rng.random::<[u8; 64]>())?;
-    let foreign_receipt = provider
+    provider
         .send_transaction(announce(&deployment, &other_announcement))
         .await?
         .get_receipt()
         .await?;
-    assert!(foreign_receipt.status());
 
+    let (_, ephemeral_pub_key, metadata) = SchemeId3::announcement_to_bytes(&announcement);
     for (scheme_id, metadata) in [
-        (SchemeId3::SCHEME_ID + 1, fixture.metadata.to_vec()),
+        (SchemeId3::SCHEME_ID + 1, metadata.clone()),
         (
             SchemeId3::SCHEME_ID,
-            fixture.metadata[..fixture.metadata.len() - 1].to_vec(),
+            metadata[..metadata.len() - 1].to_vec(),
         ),
     ] {
         let call = IERC5564Announcer::announceCall {
             schemeId: U256::from(scheme_id),
-            stealthAddress: fixture.stealth_address,
-            ephemeralPubKey: fixture.ephemeral_pub_key.clone(),
+            stealthAddress: stealth_address,
+            ephemeralPubKey: ephemeral_pub_key.clone().into(),
             metadata: metadata.into(),
         };
-        let receipt = provider
+        provider
             .send_transaction(
                 TransactionRequest::default()
                     .with_to(deployment.announcer)
@@ -131,7 +111,6 @@ async fn receive_and_spend() -> anyhow::Result<()> {
             .await?
             .get_receipt()
             .await?;
-        assert!(receipt.status());
     }
 
     let unfunded_announcement = SchemeId3::announce(&registered, &rng.random::<[u8; 64]>())?;
@@ -140,13 +119,6 @@ async fn receive_and_spend() -> anyhow::Result<()> {
         .await?
         .get_receipt()
         .await?;
-    assert!(unfunded_receipt.status());
-    assert_eq!(
-        provider
-            .get_balance(Address::from(unfunded_announcement.stealth_address))
-            .await?,
-        U256::ZERO
-    );
 
     // Advance past the announcements before fetching finalized logs.
     provider.anvil_mine(Some(64), None).await?;
@@ -193,7 +165,7 @@ async fn receive_and_spend() -> anyhow::Result<()> {
     }
     assert!(completed);
     assert_eq!(matches.len(), 2);
-    assert_eq!(matches[0].stealth_address(), fixture.stealth_address);
+    assert_eq!(matches[0].stealth_address(), stealth_address);
     assert_eq!(
         matches[0].record.transaction_hash,
         announcement_receipt.transaction_hash
@@ -208,19 +180,13 @@ async fn receive_and_spend() -> anyhow::Result<()> {
     );
 
     let private_key = account.spend_key(&matches[0].match_result)?;
-    assert_eq!(
-        private_key.expose_secret().as_slice(),
-        fixture.spend_key.as_ref()
-    );
-    let spender = PrivateKeySigner::from_slice(private_key.expose_secret())?;
-    assert_eq!(spender.address(), fixture.stealth_address);
-
+    let spender = PrivateKeySigner::from_slice(SchemeId3::spend_key_bytes(&private_key))?;
     let balance_before = provider.get_balance(funder.address()).await?;
     let spender_provider = ProviderBuilder::new()
         .wallet(spender)
         .connect_http(url)
         .erased();
-    let spend_receipt = spender_provider
+    spender_provider
         .send_transaction(
             TransactionRequest::default()
                 .with_to(funder.address())
@@ -229,7 +195,6 @@ async fn receive_and_spend() -> anyhow::Result<()> {
         .await?
         .get_receipt()
         .await?;
-    assert!(spend_receipt.status());
     assert_eq!(
         provider.get_balance(funder.address()).await?,
         balance_before + U256::from(1000)

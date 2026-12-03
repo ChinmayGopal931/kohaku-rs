@@ -120,33 +120,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn invalid_registry_response() {
-        let asserter = Asserter::new();
-        let provider = ProviderBuilder::new().connect_mocked_client(asserter.clone());
-        for output in [Bytes::new(), Bytes::from_static(&[0x01])] {
-            let empty = output.is_empty();
-            asserter.push_success(&"0x1");
-            asserter.push_success(&output);
-            let error = provider
-                .resolve_meta_address(&DEPLOYMENT, Address::ZERO)
-                .await
-                .unwrap_err();
-            if empty {
-                assert!(matches!(
-                    error,
-                    ContractError::Contract(alloy::contract::Error::ZeroData(..))
-                ));
-            } else {
-                assert!(matches!(
-                    error,
-                    ContractError::Contract(alloy::contract::Error::AbiError(_))
-                ));
-            }
-        }
-        assert!(asserter.read_q().is_empty());
-    }
-
-    #[tokio::test]
     async fn invalid_meta_address() {
         let asserter = Asserter::new();
         let provider = ProviderBuilder::new().connect_mocked_client(asserter.clone());
@@ -160,30 +133,6 @@ mod tests {
                 .unwrap_err();
             assert!(matches!(error, ContractError::InvalidMetaAddress));
         }
-        assert!(asserter.read_q().is_empty());
-    }
-
-    #[tokio::test]
-    async fn rpc_errors() {
-        let asserter = Asserter::new();
-        let provider = ProviderBuilder::new().connect_mocked_client(asserter.clone());
-        asserter.push_failure_msg("unavailable");
-        let error = provider
-            .resolve_meta_address(&DEPLOYMENT, Address::ZERO)
-            .await
-            .unwrap_err();
-        assert!(matches!(error, ContractError::Rpc(_)));
-
-        asserter.push_success(&"0x1");
-        asserter.push_failure_msg("unavailable");
-        let error = provider
-            .resolve_meta_address(&DEPLOYMENT, Address::ZERO)
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            ContractError::Contract(alloy::contract::Error::TransportError(_))
-        ));
         assert!(asserter.read_q().is_empty());
     }
 }

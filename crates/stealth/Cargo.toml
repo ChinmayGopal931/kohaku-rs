@@ -20,10 +20,7 @@ futures = { workspace = true }
 kohaku-rpc-provider = { workspace = true }
 pqsa-core = { workspace = true }
 pqsa-per-payment = { workspace = true }
-rand = { workspace = true }
-secrecy = { workspace = true }
 thiserror = { workspace = true }
-zeroize = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom_02 = { version = "0.2", package = "getrandom", features = ["js"] }
@@ -41,8 +38,8 @@ serde = { workspace = true, features = ["derive"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 alloy = { workspace = true, features = ["provider-anvil-node"] }
 anyhow = { workspace = true }
-hex = { workspace = true }
 kohaku-fork-kit = { workspace = true }
+rand = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
