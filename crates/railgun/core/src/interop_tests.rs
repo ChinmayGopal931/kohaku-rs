@@ -10,6 +10,9 @@ use std::{
     },
 };
 
+use ruint::aliases::U256;
+use serde::Deserialize;
+
 use crate::{
     account::{
         address::RailgunAddress,
@@ -21,8 +24,6 @@ use crate::{
         railgun_txid::Txid,
     },
 };
-use ruint::aliases::U256;
-use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Vectors {

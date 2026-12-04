@@ -9,7 +9,8 @@ const ERC_5564_ANNOUNCER_RUNTIME: &str =
 const ERC_6538_REGISTRY_RUNTIME: &str =
     include_str!("../fixtures/stealth/erc6538_registry.runtime.hex");
 
-/// Deploys a fresh ERC-5564 announcer and ERC-6538 registry contracts at their canonical addresses on an anvil node.
+/// Deploys a fresh ERC-5564 announcer and ERC-6538 registry contracts at their canonical addresses
+/// on an anvil node.
 ///
 /// Returns a [`Deployment`] pointing at the deployed contracts.
 ///

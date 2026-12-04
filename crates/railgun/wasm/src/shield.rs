@@ -87,9 +87,10 @@ impl Shield {
 
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests {
-    use super::*;
     use js_sys::Reflect;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    use super::*;
 
     #[wasm_bindgen_test]
     fn native_shield_produces_a_relay_call() {

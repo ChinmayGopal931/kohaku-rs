@@ -65,9 +65,12 @@ pub mod indexer {
     }
 }
 pub mod merkle_tree {
-    pub use crate::poi_tree::{PoiHasher, PoiMerkleTree, is_poi_empty_leaf};
-    pub use crate::txid_tree::{TxidLeafHash, TxidMerkleTree, UtxoTreeIndex};
     pub use kohaku_railgun::merkle_tree::*;
+
+    pub use crate::{
+        poi_tree::{PoiHasher, PoiMerkleTree, is_poi_empty_leaf},
+        txid_tree::{TxidLeafHash, TxidMerkleTree, UtxoTreeIndex},
+    };
 }
 pub mod note {
     pub use kohaku_railgun::note::*;

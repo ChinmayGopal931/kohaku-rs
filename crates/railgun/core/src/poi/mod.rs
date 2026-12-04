@@ -1,4 +1,3 @@
 pub mod types;
 
-pub use types::PoiStatus;
-pub use types::{BlindedCommitment, ListKey};
+pub use types::{BlindedCommitment, ListKey, PoiStatus};

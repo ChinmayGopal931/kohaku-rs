@@ -7,13 +7,12 @@ mod rpc;
 mod subsquid;
 mod subsquid_types;
 
+use alloy::providers::Provider;
 pub use chained::ChainedSyncer;
+use kohaku_railgun::chain_config::ChainConfig;
 pub use log_decode::log_to_sync_events;
 pub use rpc::RpcSyncer;
 pub use subsquid::SubsquidSyncer;
-
-use alloy::providers::Provider;
-use kohaku_railgun::chain_config::ChainConfig;
 
 #[cfg(not(target_arch = "wasm32"))]
 async fn sleep(duration: web_time::Duration) {
