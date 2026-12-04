@@ -1,67 +1,29 @@
-use alloy::{
-    node_bindings::Anvil,
-    primitives::U256,
-    providers::{Provider, ProviderBuilder},
-    signers::local::PrivateKeySigner,
-};
-use kohaku_fork_kit::{
-    artifacts::tornado_artifacts,
-    pool::{deploy_pool, deploy_proxy},
-    relayer::{RelayerBuilder, RelayerPool},
-};
+use alloy::{primitives::U256, providers::Provider, signers::local::PrivateKeySigner};
+use kohaku_fork_kit::{Fork, tornado_artifacts};
 use kohaku_tornadocash::{
     Asset, Deposit, Pool, Withdrawal,
     merkle_tree::{MerkleTree, MerkleTreeExt},
 };
+use kohaku_tornadocash_circuit::CircuitArtifacts;
 use kohaku_tornadocash_relayer::Relayer;
 use kohaku_tornadocash_syncer::{Syncer, rpc::RpcSyncer};
 
 #[tokio::test]
 #[ignore = "run with `cargo test --release -- --ignored`"]
 async fn test_relayer_withdraw() -> Result<(), anyhow::Error> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .try_init()
-        .ok();
-
-    let anvil = Anvil::new().block_time(1).try_spawn()?;
-    let wallet = anvil.wallet().expect("anvil provides a dev wallet");
-    let provider = ProviderBuilder::new()
-        .wallet(wallet)
-        .connect_http(anvil.endpoint_url())
-        .erased();
-
+    let fork = Fork::spawn().await?;
+    let provider = fork.provider();
+    let p = fork.tornado_pool(10_u128.pow(17)).await?;
     let pool = Pool::new(
-        provider.get_chain_id().await?,
-        deploy_pool(provider.clone(), 10_u128.pow(17)).await?,
+        fork.chain_id(),
+        p.address,
         Asset::ETH,
-        10_u128.pow(17),
+        p.denomination_wei,
         0,
         None,
     );
-    let proxy_address = deploy_proxy(provider.clone()).await?;
-
-    let relayer_signer = PrivateKeySigner::random();
-    let reward_account = PrivateKeySigner::random().address();
-    let relayer_instance = RelayerBuilder::new(
-        anvil.endpoint(),
-        anvil.ws_endpoint(),
-        RelayerPool {
-            chain_id: pool.chain_id,
-            address: pool.address,
-            symbol: pool.symbol().to_string(),
-            amount: pool.amount(),
-            decimals: pool.asset.decimals(),
-        },
-        proxy_address,
-        relayer_signer.to_bytes().to_string(),
-        reward_account,
-    )
-    .prefund(&provider)
-    .await?
-    .spawn()
-    .await?;
-    let relayer = Relayer::new(relayer_instance.url());
+    let relayer_instance = fork.tornado_relayer(&p).await?;
+    let relayer = Relayer::new(relayer_instance.url().as_str().trim_end_matches('/'));
 
     // Deposit a note
     let deposit = Deposit::new(&pool, rand::random());
@@ -87,7 +49,11 @@ async fn test_relayer_withdraw() -> Result<(), anyhow::Error> {
     let merkle_proof = tree.note_proof(&note)?;
     let withdrawal = Withdrawal::new(&pool, note, recipient)
         .with_payer(payer)
-        .prove(&merkle_proof, tornado_artifacts(), &mut rand::rng())?;
+        .prove(
+            &merkle_proof,
+            &CircuitArtifacts::from_bytes(tornado_artifacts()?)?,
+            &mut rand::rng(),
+        )?;
 
     let receipt = relayer.withdraw(withdrawal).await?;
     let tx_hash = relayer

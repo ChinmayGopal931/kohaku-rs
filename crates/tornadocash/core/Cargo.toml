@@ -44,7 +44,6 @@ insta = { workspace = true }
 kohaku-fork-kit = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "process"] }
-tracing-subscriber = { workspace = true, features = ["env-filter"] }
 
 [lints]
 workspace = true

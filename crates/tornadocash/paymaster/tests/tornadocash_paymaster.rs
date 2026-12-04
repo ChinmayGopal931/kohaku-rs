@@ -1,21 +1,13 @@
 use alloy::{
-    node_bindings::Anvil,
-    primitives::{Address, address},
-    providers::{Provider, ProviderBuilder},
+    providers::{Provider, RootProvider},
     signers::local::PrivateKeySigner,
 };
-use kohaku_fork_kit::{
-    alto::AltoBuilder,
-    artifacts::tornado_artifacts,
-    entry_point::deploy_entry_point,
-    paymaster::{allow_instance, deploy_paymaster},
-    pool::deploy_pool,
-    simple_account::deploy_simple_account,
-};
+use kohaku_fork_kit::{Fork, tornado_artifacts};
 use kohaku_tornadocash::{
     Asset, Deposit, Pool, Withdrawal,
     merkle_tree::{MerkleTree, MerkleTreeExt},
 };
+use kohaku_tornadocash_circuit::CircuitArtifacts;
 use kohaku_tornadocash_paymaster::TornadoPaymasterExt;
 use kohaku_tornadocash_provider::TornadoProviderExt;
 use kohaku_tornadocash_syncer::{Syncer, rpc::RpcSyncer};
@@ -25,48 +17,20 @@ use kohaku_userop_kit::{
 };
 use tracing::info;
 
-const ALTO_EXECUTOR_PK: &str = "0x4a3a02862ddcb260ed52d40ef03f8e3d78fa3d174b0ef333afdf1ffb4a648cd5";
-const ALTO_UTILITY_PK: &str = "0xdd4b2564c83ff7de602c39ffda1146055dc1814b07c083d7971722384f1f01a6";
-
-const PLACEHOLDER_FACTORY: Address = address!("0x0000000000000000000000000000000000000011");
-const PLACEHOLDER_WETH: Address = address!("0x0000000000000000000000000000000000000022");
-
 #[tokio::test]
 #[ignore = "run with `cargo test --release -- --ignored`"]
 async fn test_tornadocash_paymaster() -> Result<(), anyhow::Error> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .try_init()
-        .ok();
-
-    let anvil = Anvil::new().try_spawn()?;
-    let wallet = anvil.wallet().expect("anvil provides a dev wallet");
-    let provider = ProviderBuilder::new()
-        .wallet(wallet)
-        .connect_http(anvil.endpoint_url())
-        .erased();
-    let chain_id = provider.get_chain_id().await?;
-
-    let entrypoint = deploy_entry_point(&provider).await?;
-    deploy_simple_account(&provider).await?;
-
-    let mut pool = Pool::new(
-        provider.get_chain_id().await?,
-        deploy_pool(provider.clone(), 10_u128.pow(17)).await?,
+    let fork = Fork::spawn().await?;
+    let provider = fork.provider();
+    let p = fork.tornado_pool(10_u128.pow(17)).with_paymaster().await?;
+    let pool = Pool::new(
+        fork.chain_id(),
+        p.address,
         Asset::ETH,
-        10_u128.pow(17),
+        p.denomination_wei,
         0,
-        None,
+        p.paymaster,
     );
-    let paymaster_address = deploy_paymaster(
-        provider.clone(),
-        entrypoint,
-        PLACEHOLDER_FACTORY,
-        PLACEHOLDER_WETH,
-    )
-    .await?;
-    allow_instance(provider.clone(), paymaster_address, pool.address).await?;
-    pool.paymaster = Some(paymaster_address);
 
     // Deposit a note
     info!("Depositing into pool");
@@ -85,17 +49,7 @@ async fn test_tornadocash_paymaster() -> Result<(), anyhow::Error> {
     tree.splice_events(&snapshots[0])?;
 
     info!("Starting local alto bundler");
-    let alto = AltoBuilder::new(
-        anvil.endpoint(),
-        entrypoint,
-        ALTO_EXECUTOR_PK,
-        ALTO_UTILITY_PK,
-    )
-    .prefund(&provider)
-    .await?
-    .spawn()
-    .await?;
-    let bundler = Pimlico::new(alto.root());
+    let bundler = Pimlico::new(RootProvider::new_http(fork.alto().await?.url().clone()));
 
     // Sponsor a UserOp with the note
     info!("Withdrawing from pool with tornadocash paymaster");
@@ -104,7 +58,7 @@ async fn test_tornadocash_paymaster() -> Result<(), anyhow::Error> {
         provider.clone(),
         owner.address(),
         SIMPLE_7702_ACCOUNT_IMPLEMENTATION_V08,
-        chain_id,
+        fork.chain_id(),
     );
 
     let withdrawal = Withdrawal::new(&pool, note.clone(), owner.address());
@@ -115,7 +69,7 @@ async fn test_tornadocash_paymaster() -> Result<(), anyhow::Error> {
             withdrawal,
             &withdrawal_merkle_proof,
             &provider,
-            tornado_artifacts(),
+            &CircuitArtifacts::from_bytes(tornado_artifacts()?)?,
             &mut rand::rng(),
         )
         .await?;

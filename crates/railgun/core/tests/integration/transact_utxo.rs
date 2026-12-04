@@ -2,17 +2,17 @@ use std::sync::Arc;
 
 use alloy::{
     primitives::{U256, address},
-    providers::{Provider, ProviderBuilder},
+    providers::Provider,
     sol,
 };
-use kohaku_fork_kit::railgun::deploy_railgun;
+use kohaku_fork_kit::Fork;
 use kohaku_railgun::{
-    account::signer::RailgunSigner, builder::RailgunBuilder, caip::AssetId, transact::Spend,
+    account::signer::RailgunSigner, builder::RailgunBuilder, caip::AssetId,
+    chain_config::ChainConfig, transact::Spend,
 };
 use kohaku_railgun_sync::RpcSyncer;
 use rand::random;
 use tracing::info;
-use tracing_subscriber::EnvFilter;
 
 sol! {
     #[sol(rpc)]
@@ -35,15 +35,24 @@ sol! {
 #[ignore = "requires local Anvil and circuit artifacts"]
 #[allow(clippy::too_many_lines)]
 async fn test_transact_utxo() {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .with_test_writer()
-        .try_init()
-        .ok();
-
     info!("Deploying railgun");
-    let provider = ProviderBuilder::new().connect_anvil_with_wallet().erased();
-    let chain = deploy_railgun(provider.clone()).await.unwrap();
+    let fork = Fork::spawn().await.unwrap();
+    let provider = fork.provider();
+    let d = fork.railgun().await.unwrap();
+    let chain = ChainConfig::new(
+        fork.chain_id(),
+        d.smart_wallet,
+        d.fee_bps,
+        d.relay_adapt,
+        d.weth,
+        0,
+        0,
+        "",
+        "",
+        Vec::<String>::new(),
+        None,
+        None,
+    );
     let weth = AssetId::Erc20(chain.wrapped_base_token);
 
     let weth_contract = WETH::new(chain.wrapped_base_token, provider.clone());

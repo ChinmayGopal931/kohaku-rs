@@ -1,22 +1,16 @@
 use std::{sync::Arc, time::Duration};
 
 use alloy::{
-    node_bindings::Anvil,
-    primitives::{Address, U256, b256},
-    providers::{Provider, ProviderBuilder},
+    primitives::{U256, b256},
+    providers::{Provider, RootProvider},
     sol,
 };
-use kohaku_fork_kit::{
-    alto::AltoBuilder,
-    entry_point::deploy_entry_point,
-    paymaster::{deploy_railgun_fee_adapter, deploy_railgun_paymaster},
-    railgun::deploy_railgun,
-    simple_account::deploy_simple_account,
-};
+use kohaku_fork_kit::Fork;
 use kohaku_railgun::{
     account::signer::{PrivateKeySigner, RailgunSigner},
     builder::RailgunBuilder,
     caip::AssetId,
+    chain_config::ChainConfig,
 };
 use kohaku_railgun_paymaster::RailgunUserOps;
 use kohaku_railgun_sync::RpcSyncer;
@@ -24,7 +18,6 @@ use kohaku_userop_kit::{
     bundler::{Bundler, Pimlico},
     smart_account::{Call, SIMPLE_7702_ACCOUNT_IMPLEMENTATION_V08, Simple7702Account},
 };
-use tracing_subscriber::EnvFilter;
 
 sol! {
     #[sol(rpc)]
@@ -44,50 +37,27 @@ const PAYMASTER_MASTER_PUBLIC_KEY: alloy::primitives::B256 =
 #[ignore = "requires anvil, alto and release-mode proving"]
 #[expect(clippy::too_many_lines, reason = "keep integration setup inline")]
 async fn test_broadcast_utxo() -> Result<(), anyhow::Error> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .with_test_writer()
-        .try_init()
-        .ok();
-
-    let anvil = Anvil::new().try_spawn()?;
-    let provider = ProviderBuilder::new()
-        .wallet(anvil.wallet().expect("anvil supplies a disposable wallet"))
-        .connect_http(anvil.endpoint_url())
-        .erased();
-    let entrypoint = deploy_entry_point(&provider).await?;
-    deploy_simple_account(&provider).await?;
-    let mut chain = deploy_railgun(provider.clone()).await?;
-    let paymaster = deploy_railgun_paymaster(
-        provider.clone(),
-        entrypoint,
-        Address::ZERO,
-        chain.wrapped_base_token,
-    )
-    .await?;
-    let adapter = deploy_railgun_fee_adapter(
-        provider.clone(),
-        paymaster,
-        chain.railgun_smart_wallet,
-        PAYMASTER_MASTER_PUBLIC_KEY,
-    )
-    .await?;
-    chain.privacy_paymaster = Some(paymaster);
-    chain.railgun_fee_adapter = Some(adapter);
-
-    let executor = alloy::signers::local::PrivateKeySigner::random();
-    let utility = alloy::signers::local::PrivateKeySigner::random();
-    let alto = AltoBuilder::new(
-        anvil.endpoint(),
-        entrypoint,
-        format!("{:#x}", executor.to_bytes()),
-        format!("{:#x}", utility.to_bytes()),
-    )
-    .prefund(&provider)
-    .await?
-    .spawn()
-    .await?;
-    let bundler = Pimlico::new(alto.root());
+    let fork = Fork::spawn().await?;
+    let provider = fork.provider();
+    let d = fork
+        .railgun()
+        .with_paymaster(PAYMASTER_MASTER_PUBLIC_KEY)
+        .await?;
+    let chain = ChainConfig::new(
+        fork.chain_id(),
+        d.smart_wallet,
+        d.fee_bps,
+        d.relay_adapt,
+        d.weth,
+        0,
+        0,
+        "",
+        "",
+        Vec::<String>::new(),
+        d.paymaster,
+        d.fee_adapter,
+    );
+    let bundler = Pimlico::new(RootProvider::new_http(fork.alto().await?.url().clone()));
 
     let syncer = Arc::new(
         RpcSyncer::new(chain.clone(), provider.clone())
@@ -181,7 +151,7 @@ async fn test_broadcast_utxo() -> Result<(), anyhow::Error> {
         )
         .await?;
     assert!(report.fee > 0 && report.fee < initial_private - UNSHIELD_AMOUNT);
-    assert_eq!(signable.user_op.paymaster, Some(paymaster));
+    assert_eq!(signable.user_op.paymaster, d.paymaster);
     assert_eq!(
         signable.user_op.total_gas_limit() * signable.user_op.max_fee_per_gas,
         report.fee

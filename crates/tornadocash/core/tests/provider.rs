@@ -1,28 +1,26 @@
 use alloy::{
     primitives::{Address, U256},
-    providers::{Provider, ProviderBuilder},
+    providers::Provider,
     signers::local::PrivateKeySigner,
 };
-use kohaku_fork_kit::{artifacts::tornado_artifacts, pool::deploy_pool};
+use kohaku_fork_kit::{Fork, tornado_artifacts};
 use kohaku_tornadocash::{
     Asset, Deposit, Pool, Withdrawal,
     merkle_tree::{MerkleTree, MerkleTreeExt},
 };
+use kohaku_tornadocash_circuit::CircuitArtifacts;
 
 #[tokio::test]
 #[ignore = "run with `cargo test --release -- --ignored`"]
 async fn test_deposit() -> Result<(), anyhow::Error> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .try_init()
-        .ok();
-
-    let provider = ProviderBuilder::new().connect_anvil_with_wallet().erased();
+    let fork = Fork::spawn().await?;
+    let provider = fork.provider();
+    let p = fork.tornado_pool(1000).await?;
     let pool = Pool::new(
-        provider.get_chain_id().await?,
-        deploy_pool(provider.clone(), 1000).await?,
+        fork.chain_id(),
+        p.address,
         Asset::ETH,
-        1000,
+        p.denomination_wei,
         0,
         None,
     );
@@ -48,17 +46,14 @@ async fn test_deposit() -> Result<(), anyhow::Error> {
 #[tokio::test]
 #[ignore = "run with `cargo test --release -- --ignored`"]
 async fn test_withdraw() -> Result<(), anyhow::Error> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .try_init()
-        .ok();
-
-    let provider = ProviderBuilder::new().connect_anvil_with_wallet().erased();
+    let fork = Fork::spawn().await?;
+    let provider = fork.provider();
+    let p = fork.tornado_pool(1000).await?;
     let pool = Pool::new(
-        provider.get_chain_id().await?,
-        deploy_pool(provider.clone(), 1000).await?,
+        fork.chain_id(),
+        p.address,
         Asset::ETH,
-        1000,
+        p.denomination_wei,
         0,
         None,
     );
@@ -88,7 +83,7 @@ async fn test_withdraw() -> Result<(), anyhow::Error> {
     let merkle_proof = tree.note_proof(&note)?;
     let withdrawal = Withdrawal::new(&pool, note, recipient).prove(
         &merkle_proof,
-        tornado_artifacts(),
+        &CircuitArtifacts::from_bytes(tornado_artifacts()?)?,
         &mut rand::rng(),
     )?;
     provider

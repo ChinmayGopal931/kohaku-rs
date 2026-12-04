@@ -20,20 +20,16 @@ alloy = { workspace = true, features = [
     "signers",
     "signer-local",
     "provider-anvil-api",
+    "provider-anvil-node",
 ] }
 anyhow = { workspace = true }
-kohaku-railgun = { workspace = true }
-kohaku-stealth = { workspace = true }
-kohaku-tornadocash = { workspace = true }
-kohaku-tornadocash-relayer = { workspace = true }
-kohaku-userop-kit = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 brotli = { workspace = true }
-kohaku-tornadocash-circuit = { workspace = true }
 reqwest = { workspace = true }
-tokio = { workspace = true, features = ["process", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["process", "rt-multi-thread", "sync"] }
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 
 [lints]
 workspace = true

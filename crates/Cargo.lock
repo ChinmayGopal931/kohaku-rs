@@ -5297,17 +5297,12 @@ dependencies = [
  "alloy",
  "anyhow",
  "brotli",
- "kohaku-railgun",
- "kohaku-stealth",
- "kohaku-tornadocash",
- "kohaku-tornadocash-circuit",
- "kohaku-tornadocash-relayer",
- "kohaku-userop-kit",
  "reqwest 0.13.4",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5533,7 +5528,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.20",
  "tokio",
- "tracing-subscriber",
  "websnark-rs",
 ]
 
@@ -5583,7 +5577,6 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -5613,7 +5606,6 @@ dependencies = [
  "serde",
  "thiserror 2.0.20",
  "tokio",
- "tracing-subscriber",
 ]
 
 [[package]]

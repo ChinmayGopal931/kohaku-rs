@@ -2,7 +2,6 @@
 
 use alloy::{
     network::TransactionBuilder,
-    node_bindings::Anvil,
     primitives::{Address, U256},
     providers::{Provider, ProviderBuilder},
     rpc::types::TransactionRequest,
@@ -10,9 +9,9 @@ use alloy::{
     sol_types::SolCall,
 };
 use futures::{TryStreamExt, pin_mut, stream};
-use kohaku_fork_kit::stealth::deploy_stealth;
+use kohaku_fork_kit::Fork;
 use kohaku_stealth::{
-    FetchError, FetchEvent, ScanEvent, StealthProviderExt, StreamedEventConfig,
+    Deployment, FetchError, FetchEvent, ScanEvent, StealthProviderExt, StreamedEventConfig,
     contracts::{announce, register_keys},
     get_announcements, get_announcements_for_user,
     scheme3::{Account, ExportableSpendKey, SchemeId3, StealthScheme},
@@ -26,18 +25,21 @@ use abis::IERC5564Announcer;
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn receive_and_spend() -> anyhow::Result<()> {
-    let anvil = Anvil::new().try_spawn()?;
-    let url = anvil.endpoint_url();
-    let funder = PrivateKeySigner::from(anvil.keys()[0].clone());
-    let recipient = PrivateKeySigner::from(anvil.keys()[1].clone());
-    let provider = ProviderBuilder::new()
-        .wallet(funder.clone())
-        .connect_http(url.clone())
-        .erased();
+    let fork = Fork::spawn().await?;
+    let url = fork.rpc_url();
+    let funder = fork.signer(0)?;
+    let recipient = fork.signer(1)?;
+    let provider = fork.provider();
     let recipient_provider = ProviderBuilder::new()
         .wallet(recipient.clone())
         .connect_http(url.clone());
-    let deployment = deploy_stealth(provider.clone()).await?;
+    let contracts = fork.stealth().await?;
+    let deployment = Deployment {
+        chain_id: fork.chain_id(),
+        announcer: contracts.announcer,
+        registry: contracts.registry,
+        start_block: 0,
+    };
     let mut rng = StdRng::from_seed([0x52; 32]);
     let account = Account::from_secret(&rng.random())?;
     assert!(
