@@ -76,11 +76,11 @@ mod tests {
         chain_id: 1,
         announcer: Address::repeat_byte(0x11),
         registry: Address::repeat_byte(0x22),
-        start_block: 0,
+        deployed_block: 0,
     };
 
     #[tokio::test]
-    async fn wrong_chain() {
+    async fn resolve_meta_address_fails_on_wrong_chain() {
         let asserter = Asserter::new();
         let provider = ProviderBuilder::new().connect_mocked_client(asserter.clone());
         asserter.push_success(&"0x2");
@@ -102,7 +102,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_registry_entry() {
+    async fn resolve_meta_address_returns_none_for_empty_entry() {
         let asserter = Asserter::new();
         let provider = ProviderBuilder::new().connect_mocked_client(asserter.clone());
         asserter.push_success(&"0x1");
@@ -120,7 +120,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn invalid_meta_address() {
+    async fn resolve_meta_address_fails_on_invalid_meta_address() {
         let asserter = Asserter::new();
         let provider = ProviderBuilder::new().connect_mocked_client(asserter.clone());
         for bytes in [Bytes::from(vec![0; 1_249]), vec![0; 1_250].into()] {

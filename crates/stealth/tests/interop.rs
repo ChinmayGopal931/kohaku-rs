@@ -7,9 +7,9 @@ use alloy::{
 };
 use futures::{TryStreamExt, pin_mut};
 use kohaku_stealth::{
-    Deployment, ScanEvent, StreamedEventConfig,
-    contracts::{announce, register_keys},
-    get_announcements, get_announcements_for_user,
+    contracts::{Deployment, announce, register_keys},
+    fetch::{StreamedEventConfig, fetch_announcements},
+    scan::{ScanEvent, scan_announcements},
     scheme3::{SchemeId3, StealthScheme},
 };
 
@@ -35,7 +35,7 @@ fn prepares_transactions_from_upstream_types() {
         chain_id: 1,
         announcer: Address::repeat_byte(0x11),
         registry: Address::repeat_byte(0x22),
-        start_block: 0,
+        deployed_block: 0,
     };
     let registration = register_keys(&deployment, &meta);
     assert_eq!(registration.to, Some(TxKind::Call(deployment.registry)));
@@ -77,7 +77,7 @@ async fn fetches_and_scans_upstream_announcement() {
         chain_id: 1,
         announcer: Address::repeat_byte(0x11),
         registry: Address::repeat_byte(0x22),
-        start_block: 0,
+        deployed_block: 0,
     };
     let block_hash = B256::repeat_byte(0x44);
     let transaction_hash = B256::repeat_byte(0x55);
@@ -124,7 +124,7 @@ async fn fetches_and_scans_upstream_announcement() {
     asserter.push_success(&1u64);
     asserter.push_success(&logs);
     let provider = ProviderBuilder::new().connect_mocked_client(asserter.clone());
-    let source = get_announcements(
+    let source = fetch_announcements(
         &provider,
         deployment,
         1..=1,
@@ -133,7 +133,7 @@ async fn fetches_and_scans_upstream_announcement() {
             ..Default::default()
         },
     );
-    let events = get_announcements_for_user(&scanner, source);
+    let events = scan_announcements(&scanner, source);
     pin_mut!(events);
     for (index, (_, metadata)) in announcements[..3].iter().enumerate() {
         let Some(ScanEvent::Match(matched)) = events.try_next().await.unwrap() else {

@@ -29,8 +29,7 @@ Generate a stealth address and prepare its announcement transaction:
 ```rust
 use alloy::{primitives::Address, rpc::types::TransactionRequest};
 use kohaku_stealth::{
-    Deployment,
-    contracts::announce,
+    contracts::{Deployment, announce},
     scheme3::{MetaAddress, SchemeId3, StealthScheme, StealthSchemeError},
 };
 
@@ -61,7 +60,9 @@ use alloy::{
 };
 use futures::{TryStreamExt, pin_mut};
 use kohaku_stealth::{
-    Deployment, ScanEvent, StreamedEventConfig, get_announcements, get_announcements_for_user,
+    contracts::Deployment,
+    fetch::{StreamedEventConfig, fetch_announcements},
+    scan::{ScanEvent, scan_announcements},
     scheme3::Scanner,
 };
 
@@ -75,7 +76,7 @@ async fn scan_for_announcements(
         .layer(RetryBackoffLayer::new(3, 250, 1_000))
         .http(rpc_url.parse()?);
     let provider = ProviderBuilder::new().connect_client(client);
-    let announcements = get_announcements(
+    let announcements = fetch_announcements(
         &provider,
         deployment,
         from_block..=u64::MAX,
@@ -84,7 +85,7 @@ async fn scan_for_announcements(
             ..Default::default()
         },
     );
-    let events = get_announcements_for_user(scanner, announcements);
+    let events = scan_announcements(scanner, announcements);
     pin_mut!(events);
 
     while let Some(event) = events.try_next().await? {
@@ -134,7 +135,7 @@ fn derive_account(secret: &[u8; 32]) -> Result<Account, StealthSchemeError> {
 ```rust
 use alloy::signers::local::PrivateKeySigner;
 use kohaku_stealth::{
-    MatchedStealthAddress,
+    scan::MatchedStealthAddress,
     scheme3::{Account, ExportableSpendKey, SchemeId3},
 };
 

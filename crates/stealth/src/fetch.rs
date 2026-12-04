@@ -8,7 +8,8 @@ use alloy::{
     transports::TransportError,
 };
 use futures::{Stream, TryStreamExt, stream};
-use kohaku_rpc_provider::{StreamedEvent, StreamedEventConfig};
+use kohaku_rpc_provider::StreamedEvent;
+pub use kohaku_rpc_provider::StreamedEventConfig;
 use pqsa_core::StealthScheme;
 use pqsa_per_payment::SchemeId3;
 use thiserror::Error;
@@ -45,7 +46,7 @@ pub enum FetchEvent {
     /// Follows all announcements in a completed range, including ranges with no announcements.
     RangeFetched {
         range: RangeInclusive<u64>,
-        /// Logs with invalid scheme 3 payloads.
+        /// Logs that could not be decoded or had invalid scheme 3 payloads.
         rejected_logs: usize,
     },
 }
@@ -65,19 +66,20 @@ pub enum FetchError {
     },
 }
 
-/// Streams announcements in block and log order.
+/// Streams announcements.
 /// Uses [`StreamedEvent`] for chunking, concurrency and retries.
-/// Both range endpoints are inclusive. The range is limited to `deployment.start_block`
-/// through the finalized block read on first poll. Use `from_block..=u64::MAX` to scan to that
-/// block. Invalid scheme 3 payloads are skipped and counted in [`FetchEvent::RangeFetched`].
+/// Both range endpoints are inclusive. The range is limited to `deployment.deployed_block`
+/// through the latest block read on first poll. Use `from_block..=u64::MAX` to scan to that
+/// block. Undecodable logs and invalid scheme 3 payloads are skipped and counted in
+/// [`FetchEvent::RangeFetched`].
 /// Emits one `RangeFetched` for the actual range after all logs are processed, even if none match.
-/// If the clamped range is empty, the stream ends without querying logs or emitting a range.
+/// If the limited range is empty, the stream ends without querying logs or emitting a range.
 ///
 /// # Errors
 ///
-/// Yields one error, then ends without `RangeFetched`. Out-of-order and duplicate logs are errors.
+/// Ends after one error, without `RangeFetched`.
 /// On error or cancellation, replay the range and deduplicate any logs already received.
-pub fn get_announcements(
+pub fn fetch_announcements(
     provider: &impl Provider,
     deployment: Deployment,
     range: RangeInclusive<u64>,
@@ -92,7 +94,7 @@ pub fn get_announcements(
             });
         }
         let head = provider.get_block_number().await?;
-        let from = (*range.start()).max(deployment.start_block);
+        let from = (*range.start()).max(deployment.deployed_block);
         let to = (*range.end()).min(head);
         let filter = Filter::new()
             .address(deployment.announcer)
@@ -177,7 +179,7 @@ mod tests {
         chain_id: 1,
         announcer: ANNOUNCER,
         registry: Address::ZERO,
-        start_block: 0,
+        deployed_block: 0,
     };
 
     fn mock(head: u64) -> (DynProvider, Asserter) {
@@ -212,14 +214,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_range_limits() {
+    async fn fetch_announcements_limits_range_to_deployed_and_latest_block() {
         let (provider, asserter) = mock(5);
         asserter.push_success(&Vec::<Log>::new());
         asserter.push_success(&Vec::<Log>::new());
-        let events = get_announcements(
+        let events = fetch_announcements(
             &provider,
             Deployment {
-                start_block: 3,
+                deployed_block: 3,
                 ..DEPLOYMENT
             },
             0..=u64::MAX,
@@ -238,11 +240,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stops_at_requested_end_block() {
+    async fn fetch_announcements_stops_at_requested_end_block() {
         let (provider, asserter) = mock(5);
         asserter.push_success(&Vec::<Log>::new());
         asserter.push_success(&vec![log(3, 0)]);
-        let events = get_announcements(
+        let events = fetch_announcements(
             &provider,
             DEPLOYMENT,
             0..=3,
@@ -262,7 +264,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skips_bad_payloads() {
+    async fn fetch_announcements_skips_bad_payloads() {
         let (provider, asserter) = mock(3);
         let mut logs = vec![log(1, 0)];
         for (index, epk, metadata) in [
@@ -285,7 +287,7 @@ mod tests {
         logs.push(log(2, 0));
         asserter.push_success(&logs);
         let events =
-            get_announcements(&provider, DEPLOYMENT, 1..=2, StreamedEventConfig::default())
+            fetch_announcements(&provider, DEPLOYMENT, 1..=2, StreamedEventConfig::default())
                 .try_collect::<Vec<_>>()
                 .await
                 .unwrap();
@@ -302,17 +304,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_clamped_range() {
-        for (requested, start_block) in [
+    async fn fetch_announcements_skips_query_when_range_is_empty() {
+        for (requested, deployed_block) in [
             (6..=u64::MAX, 0),
             (0..=2, 3),
             (RangeInclusive::new(3, 2), 0),
         ] {
             let (provider, asserter) = mock(5);
-            let events = get_announcements(
+            let events = fetch_announcements(
                 &provider,
                 Deployment {
-                    start_block,
+                    deployed_block,
                     ..DEPLOYMENT
                 },
                 requested,
@@ -327,7 +329,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn all_payloads_rejected() {
+    async fn fetch_announcements_only_returns_range_fetched_when_every_payload_is_rejected() {
         let (provider, asserter) = mock(1);
         let mut invalid = log(1, 0);
         let mut event = AnnouncementEvent::decode_log(&invalid.inner).unwrap().data;
@@ -335,7 +337,7 @@ mod tests {
         invalid.inner.data = event.encode_log_data();
         asserter.push_success(&vec![invalid]);
         let events =
-            get_announcements(&provider, DEPLOYMENT, 1..=1, StreamedEventConfig::default())
+            fetch_announcements(&provider, DEPLOYMENT, 1..=1, StreamedEventConfig::default())
                 .try_collect::<Vec<_>>()
                 .await
                 .unwrap();
@@ -346,9 +348,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wrong_chain() {
+    async fn fetch_announcements_fails_on_wrong_chain() {
         let (provider, asserter) = mock(2);
-        let events = get_announcements(
+        let events = fetch_announcements(
             &provider,
             Deployment {
                 chain_id: 2,
@@ -374,7 +376,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skips_undecodable_event() {
+    async fn fetch_announcements_skips_undecodable_event() {
         let (provider, asserter) = mock(0);
         let mut invalid = log(0, 1);
         invalid.inner.data = alloy::primitives::LogData::new_unchecked(
@@ -383,7 +385,7 @@ mod tests {
         );
         asserter.push_success(&vec![log(0, 0), invalid, log(0, 2)]);
         let events =
-            get_announcements(&provider, DEPLOYMENT, 0..=0, StreamedEventConfig::default())
+            fetch_announcements(&provider, DEPLOYMENT, 0..=0, StreamedEventConfig::default())
                 .try_collect::<Vec<_>>()
                 .await
                 .unwrap();
@@ -396,14 +398,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_range_stops_stream() {
+    async fn fetch_announcements_stops_on_invalid_log() {
         let (provider, asserter) = mock(2);
         asserter.push_success(&vec![log(0, 0)]);
         let mut invalid = log(1, 0);
         invalid.transaction_hash = None;
         asserter.push_success(&vec![invalid]);
         asserter.push_success(&vec![log(2, 0)]);
-        let events = get_announcements(
+        let events = fetch_announcements(
             &provider,
             DEPLOYMENT,
             0..=2,
@@ -425,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_logs() {
+    fn decode_log_rejects_log_missing_fields() {
         let valid = log(1, 0);
         let mut missing_block_number = valid.clone();
         missing_block_number.block_number = None;
@@ -449,11 +451,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rpc_error_after_announcement() {
+    async fn fetch_announcements_stops_on_rpc_error() {
         let (provider, asserter) = mock(1);
         asserter.push_success(&vec![log(0, 0)]);
         asserter.push_failure_msg("internal error");
-        let events = get_announcements(
+        let events = fetch_announcements(
             &provider,
             DEPLOYMENT,
             0..=1,

@@ -4,8 +4,8 @@ use alloy::primitives::Address;
 use futures::{Stream, TryStreamExt, future};
 
 use crate::{
+    fetch::{AnnouncementRecord, FetchEvent},
     scheme3::{Match, Scanner, SchemeId3, StealthScheme},
-    syncer::{AnnouncementRecord, FetchEvent},
 };
 
 #[derive(Clone, Debug)]
@@ -48,7 +48,7 @@ pub enum ScanEvent {
 /// Returns matches from an announcement stream, followed by [`ScanEvent::RangeScanned`] events.
 /// Matching runs on the thread polling the stream.
 /// Source errors are forwarded; the source determines whether scanning can continue.
-pub fn get_announcements_for_user<'a, S, E>(
+pub fn scan_announcements<'a, S, E>(
     scanner: &'a Scanner,
     source: S,
 ) -> impl Stream<Item = Result<ScanEvent, E>> + 'a
@@ -80,7 +80,7 @@ mod tests {
     use crate::scheme3::Account;
 
     #[tokio::test]
-    async fn matches_before_progress() {
+    async fn scan_announcements_returns_matches_before_range_scanned() {
         let mut rng = StdRng::from_seed([0x52; 32]);
         let account = Account::from_secret(&rng.random()).unwrap();
         let scanner = account.scanner().unwrap();
@@ -118,7 +118,7 @@ mod tests {
                 rejected_logs: 0,
             }),
         ];
-        let events = get_announcements_for_user(&scanner, stream::iter(events));
+        let events = scan_announcements(&scanner, stream::iter(events));
         pin_mut!(events);
         for address in expected {
             let ScanEvent::Match(matched) = events.try_next().await.unwrap().unwrap() else {
@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn source_can_continue_after_error() {
+    async fn scan_announcements_continues_after_error() {
         let mut rng = StdRng::from_seed([0x52; 32]);
         let account = Account::from_secret(&rng.random()).unwrap();
         let scanner = account.scanner().unwrap();
@@ -160,7 +160,7 @@ mod tests {
             }),
         ])
         .then(|event| async move { event });
-        let events = get_announcements_for_user(&scanner, events);
+        let events = scan_announcements(&scanner, events);
         pin_mut!(events);
         assert_eq!(events.next().await.unwrap().unwrap_err(), "endpoint failed");
         let Some(Ok(ScanEvent::Match(matched))) = events.next().await else {

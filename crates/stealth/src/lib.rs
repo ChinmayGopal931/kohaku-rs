@@ -2,13 +2,7 @@
 
 mod abis;
 pub mod contracts;
-mod provider;
+pub mod fetch;
+pub mod provider;
 pub mod scan;
 pub mod scheme3;
-pub mod syncer;
-
-pub use contracts::Deployment;
-pub use kohaku_rpc_provider::StreamedEventConfig;
-pub use provider::{ContractError, StealthProviderExt};
-pub use scan::{MatchedStealthAddress, ScanEvent, get_announcements_for_user, scan_record};
-pub use syncer::{AnnouncementRecord, FetchError, FetchEvent, get_announcements};

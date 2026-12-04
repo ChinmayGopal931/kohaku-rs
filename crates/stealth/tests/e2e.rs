@@ -11,9 +11,10 @@ use alloy::{
 use futures::{TryStreamExt, pin_mut, stream};
 use kohaku_fork_kit::Fork;
 use kohaku_stealth::{
-    Deployment, FetchError, FetchEvent, ScanEvent, StealthProviderExt, StreamedEventConfig,
-    contracts::{announce, register_keys},
-    get_announcements, get_announcements_for_user,
+    contracts::{Deployment, announce, register_keys},
+    fetch::{FetchError, FetchEvent, StreamedEventConfig, fetch_announcements},
+    provider::StealthProviderExt,
+    scan::{ScanEvent, scan_announcements},
     scheme3::{Account, ExportableSpendKey, SchemeId3, StealthScheme},
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
@@ -38,7 +39,7 @@ async fn receive_and_spend() -> anyhow::Result<()> {
         chain_id: fork.chain_id(),
         announcer: contracts.announcer,
         registry: contracts.registry,
-        start_block: 0,
+        deployed_block: 0,
     };
     let mut rng = StdRng::from_seed([0x52; 32]);
     let account = Account::from_secret(&rng.random())?;
@@ -122,7 +123,7 @@ async fn receive_and_spend() -> anyhow::Result<()> {
         .get_receipt()
         .await?;
 
-    let fetched = get_announcements(
+    let fetched = fetch_announcements(
         &provider,
         deployment,
         0..=u64::MAX,
@@ -146,7 +147,7 @@ async fn receive_and_spend() -> anyhow::Result<()> {
     ));
 
     let scanner = account.scanner()?;
-    let events = get_announcements_for_user(
+    let events = scan_announcements(
         &scanner,
         stream::iter(fetched.into_iter().map(Ok::<_, FetchError>)),
     );
