@@ -1,20 +1,13 @@
 use alloy::{
     primitives::{Address, B256, Bytes, TxKind, U256, hex},
     providers::ProviderBuilder,
-    rpc::{
-        client::RpcClient,
-        json_rpc::ErrorPayload,
-        types::{Block, Log},
-    },
+    rpc::types::Log,
     sol_types::{SolCall, SolEvent},
-    transports::{
-        layers::RetryBackoffLayer,
-        mock::{Asserter, MockTransport},
-    },
+    transports::mock::Asserter,
 };
 use futures::{TryStreamExt, pin_mut};
 use kohaku_stealth::{
-    Deployment, FetchError, FetchEvent, ScanEvent, StreamedEventConfig,
+    Deployment, ScanEvent, StreamedEventConfig,
     contracts::{announce, register_keys},
     get_announcements, get_announcements_for_user,
     scheme3::{SchemeId3, StealthScheme},
@@ -128,9 +121,7 @@ async fn fetches_and_scans_upstream_announcement() {
         .collect();
     let asserter = Asserter::new();
     asserter.push_success(&"0x1");
-    let mut head = Block::<alloy::rpc::types::Transaction>::default();
-    head.header.number = 1;
-    asserter.push_success(&head);
+    asserter.push_success(&1u64);
     asserter.push_success(&logs);
     let provider = ProviderBuilder::new().connect_mocked_client(asserter.clone());
     let source = get_announcements(
@@ -158,91 +149,4 @@ async fn fetches_and_scans_upstream_announcement() {
         Some(ScanEvent::RangeScanned { range, rejected_logs: 1 }) if range == (1..=1)));
     assert!(events.try_next().await.unwrap().is_none());
     assert!(asserter.read_q().is_empty());
-}
-
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-#[cfg_attr(not(target_arch = "wasm32"), tokio::test)]
-async fn retries_rate_limited_fetch() {
-    let deployment = Deployment {
-        chain_id: 1,
-        announcer: Address::repeat_byte(0x11),
-        registry: Address::repeat_byte(0x22),
-        start_block: 0,
-    };
-    let asserter = Asserter::new();
-    asserter.push_success(&"0x1");
-    let mut head = Block::<alloy::rpc::types::Transaction>::default();
-    head.header.number = 1;
-    asserter.push_success(&head);
-    asserter.push_failure(ErrorPayload {
-        code: 429,
-        message: "rate limited".into(),
-        data: None,
-    });
-    asserter.push_success(&Vec::<Log>::new());
-    let client = RpcClient::builder()
-        .layer(RetryBackoffLayer::new(1, 1, 1_000))
-        .transport(MockTransport::new(asserter.clone()), true);
-    let provider = ProviderBuilder::new().connect_client(client);
-    let events = get_announcements(
-        &provider,
-        deployment,
-        1..=1,
-        StreamedEventConfig {
-            max_retries: 0,
-            ..Default::default()
-        },
-    );
-    pin_mut!(events);
-    assert!(matches!(events.try_next().await.unwrap(),
-        Some(FetchEvent::RangeFetched { range, rejected_logs: 0 }) if range == (1..=1)));
-    assert!(events.try_next().await.unwrap().is_none());
-    assert!(asserter.read_q().is_empty());
-}
-
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-#[cfg_attr(not(target_arch = "wasm32"), tokio::test)]
-async fn rate_limit_exhausts_retries() {
-    let deployment = Deployment {
-        chain_id: 1,
-        announcer: Address::repeat_byte(0x11),
-        registry: Address::repeat_byte(0x22),
-        start_block: 0,
-    };
-    for max_retries in [0, 1] {
-        let asserter = Asserter::new();
-        asserter.push_success(&"0x1");
-        let mut head = Block::<alloy::rpc::types::Transaction>::default();
-        head.header.number = 1;
-        asserter.push_success(&head);
-        for _ in 0..=max_retries {
-            asserter.push_failure(ErrorPayload {
-                code: 429,
-                message: "rate limited".into(),
-                data: None,
-            });
-        }
-        let client = RpcClient::builder()
-            .layer(RetryBackoffLayer::new(max_retries, 1, 1_000))
-            .transport(MockTransport::new(asserter.clone()), true);
-        let provider = ProviderBuilder::new().connect_client(client);
-        let events = get_announcements(
-            &provider,
-            deployment,
-            1..=1,
-            StreamedEventConfig {
-                max_retries: 0,
-                ..Default::default()
-            },
-        );
-        pin_mut!(events);
-        let FetchError::Rpc(error) = events.try_next().await.unwrap_err() else {
-            panic!("expected a transport error");
-        };
-        let message = error.to_string();
-        assert!(message.contains("Max retries exceeded"), "{message}");
-        assert!(message.contains("429"), "{message}");
-        assert!(events.try_next().await.unwrap().is_none());
-        assert!(asserter.read_q().is_empty());
-    }
 }

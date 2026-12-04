@@ -21,8 +21,7 @@ rustup target add wasm32-unknown-unknown
 wasm-pack test --headless --firefox crates/stealth --test interop --locked
 ```
 
-`interop.rs` runs on native and in Firefox. Retry tests use Alloy's retry layer
-with `StreamedEventConfig.max_retries = 0`. RPC responses are mocked; these tests
+`interop.rs` runs on native and in Firefox. RPC responses are mocked. These tests
 do not cover HTTP or CORS.
 
 ## Fixtures
@@ -34,7 +33,6 @@ The fixtures come from [pq-stealth-scheme3-public v0.1.0][upstream].
 | `crates/fork-kit/fixtures/stealth/erc5564_announcer.runtime.hex` | [harness/announcement/deployed_bytecode.hex][announcer] |
 | `crates/fork-kit/fixtures/stealth/erc6538_registry.runtime.hex` | [harness/registration/deployed_bytecode.hex][registry] |
 | `fixtures/payment.json` | Output of [emit_payment_json.rs][payment] |
-| Keygen seed | [keygen_seed_golden][keygen] in `crates/core/src/lib.rs` |
 | Token metadata in `interop.rs` | V3-08a, `given.metadata_with_token_block` in [vectors/section-2.json][vectors] |
 
 The token metadata test keeps the payment fixture's view tag and appends the
@@ -54,5 +52,4 @@ Save stdout to `crates/stealth/tests/fixtures/payment.json` in this repo.
 [announcer]: https://github.com/namnc/pq-stealth-scheme3-public/blob/v0.1.0/harness/announcement/deployed_bytecode.hex
 [registry]: https://github.com/namnc/pq-stealth-scheme3-public/blob/v0.1.0/harness/registration/deployed_bytecode.hex
 [payment]: https://github.com/namnc/pq-stealth-scheme3-public/blob/v0.1.0/crates/per-payment/examples/emit_payment_json.rs
-[keygen]: https://github.com/namnc/pq-stealth-scheme3-public/blob/v0.1.0/crates/core/src/lib.rs
 [vectors]: https://github.com/namnc/pq-stealth-scheme3-public/blob/v0.1.0/vectors/section-2.json

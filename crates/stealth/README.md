@@ -100,7 +100,7 @@ async fn scan_for_announcements(
                 range,
                 rejected_logs,
             } => {
-                println!("scanned {range:?}; rejected {rejected_logs} malformed payloads");
+                println!("scanned {range:?}: rejected {rejected_logs} malformed payloads");
             }
         }
     }
@@ -108,11 +108,10 @@ async fn scan_for_announcements(
 }
 ```
 
-Scanning stops at the finalized block. Start at the announcer's deployment block
-unless you know when the recipient's keys were first used. Check funding separately.
+Scanning stops at the latest block. A reorg can move an announcement into a block you have already scanned, you can pass in a custom end block via `range` to mitigate this. Start at the announcer's deployment block unless you know when the recipient's keys were first used. Check funding separately.
 
 Save matches before recording the completed range from `RangeScanned`.
-Rescan unfinished ranges and skip logs already saved.
+Rescan unfinished ranges and remove duplicate matches by stealth address.
 
 The example uses Alloy for retries. Keep `StreamedEventConfig.max_retries = 0`
 on browsers. Native retries need a Tokio runtime with time enabled. Retry limits

@@ -4,7 +4,7 @@ use alloy::{
     network::TransactionBuilder,
     node_bindings::Anvil,
     primitives::{Address, U256},
-    providers::{Provider, ProviderBuilder, ext::AnvilApi},
+    providers::{Provider, ProviderBuilder},
     rpc::types::TransactionRequest,
     signers::local::PrivateKeySigner,
     sol_types::SolCall,
@@ -120,8 +120,6 @@ async fn receive_and_spend() -> anyhow::Result<()> {
         .get_receipt()
         .await?;
 
-    // Advance past the announcements before fetching finalized logs.
-    provider.anvil_mine(Some(64), None).await?;
     let fetched = get_announcements(
         &provider,
         deployment,

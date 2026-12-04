@@ -28,7 +28,6 @@ getrandom_04 = { version = "0.4", package = "getrandom", features = ["wasm_js"] 
 
 [dev-dependencies]
 alloy = { workspace = true, features = [
-    "json-rpc",
     "signer-local",
     "signers",
 ] }

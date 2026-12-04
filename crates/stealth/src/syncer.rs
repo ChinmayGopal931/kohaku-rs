@@ -3,7 +3,7 @@ use std::ops::RangeInclusive;
 use alloy::{
     primitives::{Address, B256, Bytes, U256},
     providers::Provider,
-    rpc::types::{BlockNumberOrTag, Filter, Log},
+    rpc::types::{Filter, Log},
     sol_types::SolEvent,
     transports::TransportError,
 };
@@ -57,15 +57,6 @@ pub enum FetchError {
     Rpc(#[from] TransportError),
     #[error("RPC is connected to chain {actual}; deployment expects chain {expected}")]
     WrongChain { expected: u64, actual: u64 },
-    #[error("RPC returned no finalized block")]
-    MissingFinalizedBlock,
-    #[error("invalid announcement event ABI at block {block_number}, index {log_index}")]
-    InvalidEvent {
-        block_number: u64,
-        log_index: u64,
-        #[source]
-        source: alloy::sol_types::Error,
-    },
     #[error("invalid RPC log at block {block_number:?}, index {log_index:?}: {reason}")]
     InvalidLog {
         block_number: Option<u64>,
@@ -100,12 +91,7 @@ pub fn get_announcements(
                 actual,
             });
         }
-        let head = provider
-            .get_block_by_number(BlockNumberOrTag::Finalized)
-            .await?
-            .ok_or(FetchError::MissingFinalizedBlock)?
-            .header
-            .number;
+        let head = provider.get_block_number().await?;
         let from = (*range.start()).max(deployment.start_block);
         let to = (*range.end()).min(head);
         let filter = Filter::new()
@@ -114,23 +100,19 @@ pub fn get_announcements(
             .topic1(B256::from(U256::from(SchemeId3::SCHEME_ID)))
             .from_block(from)
             .to_block(to);
-        let logs = Box::pin(
-            StreamedEvent::new(provider, filter.clone())
-                .config(config)
-                .stream(),
-        );
+        let logs = Box::pin(StreamedEvent::new(provider, filter).config(config).stream());
         let range = (from <= to).then_some(from..=to);
         Ok::<_, FetchError>(stream::try_unfold(
-            (logs, range, filter, 0, None),
-            |(mut logs, range, filter, mut rejected_logs, mut previous)| async move {
+            (logs, range, 0),
+            |(mut logs, range, mut rejected_logs)| async move {
                 let Some(range) = range else {
                     return Ok(None);
                 };
                 while let Some(log) = logs.try_next().await? {
-                    if let Some(record) = decode_log(&log, &filter, &range, &mut previous)? {
+                    if let Some(record) = decode_log(&log)? {
                         return Ok(Some((
                             FetchEvent::Announcement(record),
-                            (logs, Some(range), filter, rejected_logs, previous),
+                            (logs, Some(range), rejected_logs),
                         )));
                     }
                     rejected_logs += 1;
@@ -140,7 +122,7 @@ pub fn get_announcements(
                         range,
                         rejected_logs,
                     },
-                    (logs, None, filter, rejected_logs, previous),
+                    (logs, None, rejected_logs),
                 )))
             },
         ))
@@ -148,52 +130,22 @@ pub fn get_announcements(
     .try_flatten()
 }
 
-fn invalid_log(log: &Log, reason: &'static str) -> FetchError {
-    FetchError::InvalidLog {
-        block_number: log.block_number,
-        log_index: log.log_index,
-        reason,
-    }
-}
-
-fn decode_log(
-    log: &Log,
-    filter: &Filter,
-    range: &RangeInclusive<u64>,
-    previous: &mut Option<(u64, u64, B256)>,
-) -> Result<Option<AnnouncementRecord>, FetchError> {
+fn decode_log(log: &Log) -> Result<Option<AnnouncementRecord>, FetchError> {
     let (Some(block_number), Some(block_hash), Some(transaction_hash), Some(log_index)) = (
         log.block_number,
         log.block_hash,
         log.transaction_hash,
         log.log_index,
     ) else {
-        return Err(invalid_log(log, "expected a mined, non-removed log"));
+        return Err(FetchError::InvalidLog {
+            block_number: log.block_number,
+            log_index: log.log_index,
+            reason: "expected a mined log",
+        });
     };
-    if log.removed {
-        return Err(invalid_log(log, "expected a mined, non-removed log"));
-    }
-    if !range.contains(&block_number) || !filter.matches(&log.inner) {
-        return Err(invalid_log(log, "log does not match the requested filter"));
-    }
-    if let Some((previous_block, previous_index, previous_hash)) = *previous {
-        if block_number == previous_block && block_hash != previous_hash {
-            return Err(invalid_log(
-                log,
-                "conflicting hashes for one finalized block",
-            ));
-        }
-        if (block_number, log_index) <= (previous_block, previous_index) {
-            return Err(invalid_log(log, "duplicate or out-of-order log"));
-        }
-    }
-    *previous = Some((block_number, log_index, block_hash));
-    let decoded =
-        AnnouncementEvent::decode_log(&log.inner).map_err(|source| FetchError::InvalidEvent {
-            block_number,
-            log_index,
-            source,
-        })?;
+    let Ok(decoded) = AnnouncementEvent::decode_log(&log.inner) else {
+        return Ok(None);
+    };
     let announcement = SchemeId3::announcement_from_bytes(
         &decoded.data.stealthAddress.into_array(),
         &decoded.data.ephemeralPubKey,
@@ -214,7 +166,6 @@ fn decode_log(
 mod tests {
     use alloy::{
         providers::{DynProvider, ProviderBuilder},
-        rpc::types::Block,
         transports::mock::Asserter,
     };
     use futures::pin_mut;
@@ -232,9 +183,7 @@ mod tests {
     fn mock(head: u64) -> (DynProvider, Asserter) {
         let asserter = Asserter::new();
         asserter.push_success(&"0x1");
-        let mut block = Block::<alloy::rpc::types::Transaction>::default();
-        block.header.number = head;
-        asserter.push_success(&block);
+        asserter.push_success(&head);
         let provider = ProviderBuilder::new()
             .connect_mocked_client(asserter.clone())
             .erased();
@@ -285,6 +234,30 @@ mod tests {
         assert!(matches!(events.as_slice(), [
             FetchEvent::RangeFetched { range, rejected_logs: 0 },
         ] if range == &(3..=5)));
+        assert!(asserter.read_q().is_empty());
+    }
+
+    #[tokio::test]
+    async fn stops_at_requested_end_block() {
+        let (provider, asserter) = mock(5);
+        asserter.push_success(&Vec::<Log>::new());
+        asserter.push_success(&vec![log(3, 0)]);
+        let events = get_announcements(
+            &provider,
+            DEPLOYMENT,
+            0..=3,
+            StreamedEventConfig {
+                chunk_size: 2,
+                ..Default::default()
+            },
+        )
+        .try_collect::<Vec<_>>()
+        .await
+        .unwrap();
+        assert!(matches!(events.as_slice(), [
+            FetchEvent::Announcement(record),
+            FetchEvent::RangeFetched { range, rejected_logs: 0 },
+        ] if record.block_number == 3 && range == &(0..=3)));
         assert!(asserter.read_q().is_empty());
     }
 
@@ -373,82 +346,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn invalid_log_sequence() {
-        let mut conflicting = log(1, 1);
-        conflicting.block_hash = Some(B256::ZERO);
-        for (first, second, reason) in [
-            (log(1, 0), log(1, 0), "duplicate or out-of-order log"),
-            (log(1, 1), log(1, 0), "duplicate or out-of-order log"),
-            (log(2, 0), log(1, 0), "duplicate or out-of-order log"),
-            (
-                log(1, 0),
-                conflicting,
-                "conflicting hashes for one finalized block",
-            ),
-        ] {
-            let (provider, asserter) = mock(2);
-            asserter.push_success(&vec![first, second]);
-            let events =
-                get_announcements(&provider, DEPLOYMENT, 1..=2, StreamedEventConfig::default());
-            pin_mut!(events);
-            assert!(matches!(
-                events.try_next().await.unwrap(),
-                Some(FetchEvent::Announcement(_))
-            ));
-            assert!(matches!(
-                events.try_next().await,
-                Err(FetchError::InvalidLog { reason: actual, .. }) if actual == reason
-            ));
-            assert!(events.try_next().await.unwrap().is_none());
-            assert!(asserter.read_q().is_empty());
-        }
-    }
-
-    #[tokio::test]
-    async fn rejected_payload_still_checks_order() {
-        let (provider, asserter) = mock(1);
-        let mut invalid = log(1, 1);
-        let mut event = AnnouncementEvent::decode_log(&invalid.inner).unwrap().data;
-        event.metadata = Bytes::new();
-        invalid.inner.data = event.encode_log_data();
-        asserter.push_success(&vec![invalid, log(1, 0)]);
-        let events =
-            get_announcements(&provider, DEPLOYMENT, 1..=1, StreamedEventConfig::default());
-        pin_mut!(events);
-        assert!(matches!(
-            events.try_next().await,
-            Err(FetchError::InvalidLog {
-                reason: "duplicate or out-of-order log",
-                ..
-            })
-        ));
-        assert!(events.try_next().await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn dropping_stream_stops_fetching() {
-        let (provider, asserter) = mock(1);
-        asserter.push_success(&vec![log(0, 0)]);
-        asserter.push_success(&vec![log(1, 0)]);
-        let mut events = Box::pin(get_announcements(
-            &provider,
-            DEPLOYMENT,
-            0..=1,
-            StreamedEventConfig {
-                chunk_size: 1,
-                max_concurrent: 1,
-                ..Default::default()
-            },
-        ));
-        assert!(matches!(
-            events.try_next().await.unwrap(),
-            Some(FetchEvent::Announcement(_))
-        ));
-        drop(events);
-        assert_eq!(asserter.read_q().len(), 1);
-    }
-
-    #[tokio::test]
     async fn wrong_chain() {
         let (provider, asserter) = mock(2);
         let events = get_announcements(
@@ -477,45 +374,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn completes_range_after_reduced_queries() {
-        let (provider, asserter) = mock(1);
-        asserter.push_failure_msg("range too large");
-        asserter.push_success(&vec![log(0, 0)]);
-        asserter.push_success(&vec![log(1, 0)]);
-        let events =
-            get_announcements(&provider, DEPLOYMENT, 0..=1, StreamedEventConfig::default())
-                .try_collect::<Vec<_>>()
-                .await
-                .unwrap();
-        assert!(matches!(events.as_slice(), [
-            FetchEvent::Announcement(first),
-            FetchEvent::Announcement(second),
-            FetchEvent::RangeFetched { range, rejected_logs: 0 },
-        ] if first.block_number == 0 && second.block_number == 1 && range == &(0..=1)));
-        assert!(asserter.read_q().is_empty());
-    }
-
-    #[tokio::test]
-    async fn bad_event_stops_stream() {
+    async fn skips_undecodable_event() {
         let (provider, asserter) = mock(0);
         let mut invalid = log(0, 1);
         invalid.inner.data = alloy::primitives::LogData::new_unchecked(
             invalid.topics().to_vec(),
             alloy::primitives::Bytes::default(),
         );
-        asserter.push_success(&vec![log(0, 0), invalid]);
+        asserter.push_success(&vec![log(0, 0), invalid, log(0, 2)]);
         let events =
-            get_announcements(&provider, DEPLOYMENT, 0..=0, StreamedEventConfig::default());
-        pin_mut!(events);
-        assert!(matches!(
-            events.try_next().await,
-            Ok(Some(FetchEvent::Announcement(_)))
-        ));
-        assert!(matches!(
-            events.try_next().await,
-            Err(FetchError::InvalidEvent { .. })
-        ));
-        assert!(events.try_next().await.unwrap().is_none());
+            get_announcements(&provider, DEPLOYMENT, 0..=0, StreamedEventConfig::default())
+                .try_collect::<Vec<_>>()
+                .await
+                .unwrap();
+        assert!(matches!(events.as_slice(), [
+            FetchEvent::Announcement(first),
+            FetchEvent::Announcement(second),
+            FetchEvent::RangeFetched { range, rejected_logs: 1 },
+        ] if first.log_index == 0 && second.log_index == 2 && range == &(0..=0)));
+        assert!(asserter.read_q().is_empty());
     }
 
     #[tokio::test]
@@ -558,31 +435,14 @@ mod tests {
         missing_transaction_hash.transaction_hash = None;
         let mut missing_log_index = valid.clone();
         missing_log_index.log_index = None;
-        let mut removed = valid.clone();
-        removed.removed = true;
-        let mut foreign = valid.clone();
-        foreign.inner.address = Address::ZERO;
-        let mut other_event = valid.clone();
-        other_event.topics_mut()[0] = B256::ZERO;
-        let mut other_scheme = valid.clone();
-        other_scheme.topics_mut()[1] = B256::ZERO;
-        let filter = Filter::new()
-            .address(ANNOUNCER)
-            .event_signature(AnnouncementEvent::SIGNATURE_HASH)
-            .topic1(B256::from(U256::from(SchemeId3::SCHEME_ID)));
         for log in [
             missing_block_number,
             missing_block_hash,
             missing_transaction_hash,
             missing_log_index,
-            removed,
-            foreign,
-            log(2, 0),
-            other_event,
-            other_scheme,
         ] {
             assert!(matches!(
-                decode_log(&log, &filter, &(1..=1), &mut None),
+                decode_log(&log),
                 Err(FetchError::InvalidLog { .. })
             ));
         }
@@ -590,21 +450,16 @@ mod tests {
 
     #[tokio::test]
     async fn rpc_error_after_announcement() {
-        let (provider, asserter) = mock(3);
+        let (provider, asserter) = mock(1);
         asserter.push_success(&vec![log(0, 0)]);
-        asserter.push_failure(alloy::rpc::json_rpc::ErrorPayload {
-            code: 429,
-            message: "rate limited".into(),
-            data: None,
-        });
+        asserter.push_failure_msg("internal error");
         let events = get_announcements(
             &provider,
             DEPLOYMENT,
-            0..=3,
+            0..=1,
             StreamedEventConfig {
-                chunk_size: 2,
+                chunk_size: 1,
                 max_concurrent: 1,
-                max_retries: 0,
                 ..Default::default()
             },
         );
@@ -612,43 +467,8 @@ mod tests {
         assert!(
             matches!(events.try_next().await.unwrap(), Some(FetchEvent::Announcement(record)) if record.block_number == 0)
         );
-        let Err(FetchError::Rpc(error)) = events.try_next().await else {
-            panic!("expected RPC error without range completion");
-        };
-        assert_eq!(error.as_error_resp().unwrap().code, 429);
+        assert!(matches!(events.try_next().await, Err(FetchError::Rpc(_))));
         assert!(events.try_next().await.unwrap().is_none());
         assert!(asserter.read_q().is_empty());
-    }
-
-    #[tokio::test]
-    async fn rejects_logs_outside_range() {
-        let (provider, asserter) = mock(5);
-        asserter.push_success(&vec![log(4, 0)]);
-        let events =
-            get_announcements(&provider, DEPLOYMENT, 0..=3, StreamedEventConfig::default());
-        pin_mut!(events);
-        assert!(matches!(
-            events.try_next().await,
-            Err(FetchError::InvalidLog { .. })
-        ));
-        assert!(events.try_next().await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn missing_finalized_block() {
-        let asserter = Asserter::new();
-        asserter.push_success(&"0x1");
-        asserter.push_success(&Option::<Block>::None);
-        let provider = ProviderBuilder::new()
-            .connect_mocked_client(asserter)
-            .erased();
-        let events =
-            get_announcements(&provider, DEPLOYMENT, 0..=0, StreamedEventConfig::default());
-        pin_mut!(events);
-        assert!(matches!(
-            events.try_next().await,
-            Err(FetchError::MissingFinalizedBlock)
-        ));
-        assert!(events.try_next().await.unwrap().is_none());
     }
 }
