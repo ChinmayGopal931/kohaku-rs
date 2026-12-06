@@ -29,7 +29,6 @@ rand = { workspace = true }
 ruint = { workspace = true, features = ["ark-ff-06", "num-bigint"] }
 serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt", "time"] }
 websnark-rs = { workspace = true }
 
 [dev-dependencies]
