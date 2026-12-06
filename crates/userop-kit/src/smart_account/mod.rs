@@ -85,7 +85,8 @@ pub trait SmartAccount: MaybeSync {
     /// Returns the account's deployment or delegation requirements.
     ///
     /// # Errors
-    /// Returns an error if the account's initialization state cannot be read.
+    /// Returns an error if the account's initialization state cannot be read,
+    /// or if the account can't be initialized from it.
     async fn init(&self) -> Result<AccountInit, SmartAccountError>;
 
     /// Returns an estimation signature with the account's expected format.
@@ -95,7 +96,7 @@ pub trait SmartAccount: MaybeSync {
     fn encode_calls(calls: &[Self::Call]) -> Bytes;
 }
 
-/// An account state read or decoding failure.
+/// An error reading or initializing a smart account.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SmartAccountError {
@@ -103,6 +104,9 @@ pub enum SmartAccountError {
     ProviderError(#[from] alloy::transports::RpcError<alloy::transports::TransportErrorKind>),
     #[error("Contract call error: {0}")]
     ContractError(#[from] alloy::contract::Error),
+    /// The account is delegated to an implementation other than its own.
+    #[error("Account is already delegated to {0}")]
+    AlreadyDelegated(Address),
     #[error(transparent)]
     Other(Box<dyn std::error::Error + Send + Sync>),
 }

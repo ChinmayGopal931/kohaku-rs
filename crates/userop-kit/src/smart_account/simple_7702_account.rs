@@ -27,6 +27,7 @@ pub struct Simple7702Account<P: Provider> {
     chain_id: u64,
     provider: P,
     implementation: Address,
+    redelegate: bool,
 }
 
 impl<P: Provider> Simple7702Account<P> {
@@ -40,7 +41,19 @@ impl<P: Provider> Simple7702Account<P> {
             chain_id,
             provider,
             implementation,
+            redelegate: false,
         }
+    }
+
+    /// Allows [`SmartAccount::init`] to replace a delegation to another
+    /// implementation.
+    ///
+    /// Without it, `init` returns [`SmartAccountError::AlreadyDelegated`] if
+    /// `owner` is delegated to an implementation other than `implementation`.
+    #[must_use]
+    pub fn redelegate(mut self) -> Self {
+        self.redelegate = true;
+        self
     }
 }
 
@@ -68,8 +81,12 @@ impl<P: Provider> SmartAccount for Simple7702Account<P> {
     async fn init(&self) -> Result<AccountInit, SmartAccountError> {
         let auth_address = account_authorization(&self.provider, self.owner).await?;
 
-        if auth_address == Some(self.implementation) {
-            return Ok(AccountInit::None);
+        match auth_address {
+            Some(address) if address == self.implementation => return Ok(AccountInit::None),
+            Some(address) if !self.redelegate => {
+                return Err(SmartAccountError::AlreadyDelegated(address));
+            }
+            _ => {}
         }
 
         let nonce = self.provider.get_transaction_count(self.owner).await?;
@@ -94,6 +111,12 @@ mod tests {
     use alloy::{providers::ProviderBuilder, transports::mock::Asserter};
 
     use super::*;
+
+    fn delegation_code(implementation: Address) -> Bytes {
+        [&[0xef, 0x01, 0x00], implementation.as_slice()]
+            .concat()
+            .into()
+    }
 
     #[tokio::test]
     async fn init_uses_selected_implementation_and_current_native_nonce() {
@@ -121,13 +144,46 @@ mod tests {
         let account =
             Simple7702Account::new(provider, Address::repeat_byte(0x44), implementation, 1);
 
-        let code: Bytes = [&[0xef, 0x01, 0x00], implementation.as_slice()]
-            .concat()
-            .into();
-        mock.push_success(&code);
+        mock.push_success(&delegation_code(implementation));
 
         let init = account.init().await.unwrap();
 
         assert!(matches!(init, AccountInit::None));
+    }
+
+    #[tokio::test]
+    async fn init_rejects_delegation_to_another_implementation() {
+        let mock = Asserter::new();
+        let provider = ProviderBuilder::new().connect_mocked_client(mock.clone());
+        let other = Address::repeat_byte(0x88);
+        let account = Simple7702Account::new(
+            provider,
+            Address::repeat_byte(0x44),
+            Address::repeat_byte(0x77),
+            1,
+        );
+        mock.push_success(&delegation_code(other));
+
+        let error = account.init().await.unwrap_err();
+
+        assert!(matches!(error, SmartAccountError::AlreadyDelegated(address) if address == other));
+    }
+
+    #[tokio::test]
+    async fn redelegate_replaces_delegation_to_another_implementation() {
+        let mock = Asserter::new();
+        let provider = ProviderBuilder::new().connect_mocked_client(mock.clone());
+        let implementation = Address::repeat_byte(0x77);
+        let account =
+            Simple7702Account::new(provider, Address::repeat_byte(0x44), implementation, 1)
+                .redelegate();
+        mock.push_success(&delegation_code(Address::repeat_byte(0x88)));
+        mock.push_success(&"0x9");
+
+        let AccountInit::Eip7702(auth) = account.init().await.unwrap() else {
+            panic!("Expected EIP-7702 delegation");
+        };
+
+        assert_eq!(auth.address, implementation);
     }
 }
