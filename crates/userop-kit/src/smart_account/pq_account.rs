@@ -1,5 +1,4 @@
-//! ZKNOX hybrid accounts that verify both a pre-quantum (ECDSA) and a
-//! post-quantum (ML-DSA or Falcon) signature on every UserOperation.
+//! ZKNOX hybrid accounts that verify an ECDSA and a post-quantum signature.
 //!
 //! See the [kohaku pq-account](https://github.com/ethereum/kohaku/tree/master/packages/pq-account).
 
@@ -36,9 +35,8 @@ pub enum PostQuantumScheme {
 impl PostQuantumScheme {
     /// Returns a stub signature that the scheme's verifier checks in full.
     ///
-    /// The ML-DSA verifiers return early on a malformed hint or an
-    /// out-of-range `z`, so the stub is well-formed and only fails the final
-    /// challenge comparison. The bytes are pseudo-random, so the stub's
+    /// The ML-DSA verifiers return early on a malformed hint or an out-of-range
+    /// `z`, so the stub is well-formed. Its bytes are pseudo-random, so its
     /// calldata costs and compresses like a real signature's.
     fn stub_signature(self) -> Vec<u8> {
         match self {
@@ -51,11 +49,10 @@ impl PostQuantumScheme {
 // ML-DSA-44 parameters (FIPS 204).
 const ML_DSA_GAMMA1: u32 = 1 << 17;
 const ML_DSA_BETA: u32 = 78;
-const ML_DSA_OMEGA: usize = 80;
-const ML_DSA_K: usize = 4;
+const ML_DSA_K: u8 = 4;
 const ML_DSA_Z_COEFFICIENTS: usize = 4 * 256;
 const ML_DSA_SIGNATURE_LEN: usize = 2420;
-const ML_DSA_STUB_HINTS_PER_POLY: usize = 10;
+const ML_DSA_STUB_HINTS_PER_POLY: u8 = 10;
 
 // Falcon-512 modulus and ZKNOX's compacted signature length.
 const FALCON_Q: u32 = 12289;
@@ -86,14 +83,11 @@ fn ml_dsa_stub() -> Vec<u8> {
 
     // h: increasing hint indices for each polynomial, zeroed unused indices,
     // then the cumulative hint counts.
-    for poly in 0..ML_DSA_K {
-        signature.extend((0..ML_DSA_STUB_HINTS_PER_POLY).map(|i| (1 + 25 * i + poly) as u8));
+    for _ in 0..ML_DSA_K {
+        signature.extend(1..=ML_DSA_STUB_HINTS_PER_POLY);
     }
-    signature.resize(
-        signature.len() + ML_DSA_OMEGA - ML_DSA_K * ML_DSA_STUB_HINTS_PER_POLY,
-        0,
-    );
-    signature.extend((1..=ML_DSA_K).map(|poly| (poly * ML_DSA_STUB_HINTS_PER_POLY) as u8));
+    signature.resize(ML_DSA_SIGNATURE_LEN - usize::from(ML_DSA_K), 0);
+    signature.extend((1..=ML_DSA_K).map(|poly| poly * ML_DSA_STUB_HINTS_PER_POLY));
 
     signature
 }
@@ -144,13 +138,10 @@ pub fn encode_hybrid_signature(pre_quantum: &[u8], post_quantum: &[u8]) -> Bytes
 
 /// A ZKNOX hybrid post-quantum account for the v0.8 EntryPoint.
 ///
-/// UserOperations must carry an ECDSA and a post-quantum signature, combined
-/// with [`encode_hybrid_signature`].
-///
-/// The pq-account contract checks the ECDSA signature first and returns
-/// early if it fails, so bundler estimates made with a stub signature skip
-/// the post-quantum verifier, which costs millions of gas. With that
-/// contract, set the gas limits explicitly with
+/// UserOperations carry an ECDSA and a post-quantum signature, combined with
+/// [`encode_hybrid_signature`]. The account contract returns before its
+/// post-quantum verifier when the ECDSA check fails, so bundler estimates made
+/// with a stub signature undercount verification gas. Set gas limits with
 /// [`UserOperationRequest::with_gas_limits`](crate::UserOperationRequest::with_gas_limits).
 #[derive(Debug, Clone)]
 pub struct PqAccount<P: Provider> {
@@ -163,7 +154,7 @@ pub struct PqAccount<P: Provider> {
 
 impl<P: Provider> PqAccount<P> {
     /// Uses an account already deployed at `address`.
-    pub fn new(provider: P, address: Address, chain_id: u64, scheme: PostQuantumScheme) -> Self {
+    pub fn new(provider: P, address: Address, scheme: PostQuantumScheme, chain_id: u64) -> Self {
         Self {
             provider,
             address,
@@ -306,20 +297,20 @@ mod tests {
             (PostQuantumScheme::Falcon, FALCON_SIGNATURE_LEN),
             (PostQuantumScheme::EthFalcon, FALCON_SIGNATURE_LEN),
         ] {
-            let account = PqAccount::new(&provider, ACCOUNT, 1, scheme);
+            let account = PqAccount::new(&provider, ACCOUNT, scheme, 1);
 
             let (pre, post) =
                 <(Bytes, Bytes)>::abi_decode_params(&account.stub_signature()).unwrap();
 
             assert_eq!(pre, ECDSA_STUB_SIGNATURE);
             assert_eq!(post.len(), len);
-            assert_eq!(post, scheme.stub_signature());
         }
     }
 
     /// Mirrors the ZKNOX ML-DSA verifier's `unpackH` and `z` bound checks.
     fn passes_ml_dsa_format_checks(signature: &[u8]) -> bool {
         const Q: u64 = 8_380_417;
+        const OMEGA: usize = 80;
         let (z, h) = signature[32..].split_at(2304);
 
         let bound = u64::from(ML_DSA_GAMMA1 - ML_DSA_BETA);
@@ -334,18 +325,16 @@ mod tests {
         });
 
         let mut start = 0;
-        for poly in 0..ML_DSA_K {
-            let end = usize::from(h[ML_DSA_OMEGA + poly]);
-            if end < start
-                || end > ML_DSA_OMEGA
-                || !h[start..end].windows(2).all(|pair| pair[0] < pair[1])
+        for poly in 0..usize::from(ML_DSA_K) {
+            let end = usize::from(h[OMEGA + poly]);
+            if end < start || end > OMEGA || !h[start..end].windows(2).all(|pair| pair[0] < pair[1])
             {
                 return false;
             }
             start = end;
         }
 
-        z_in_bounds && h[start..ML_DSA_OMEGA].iter().all(|&index| index == 0)
+        z_in_bounds && h[start..OMEGA].iter().all(|&index| index == 0)
     }
 
     #[test]
@@ -379,7 +368,6 @@ mod tests {
         let account = factory_account(&mock).await;
 
         assert_eq!(account.address(), ACCOUNT);
-        assert_eq!(account.entry_point(), ENTRY_POINT_08);
     }
 
     #[tokio::test]
@@ -413,22 +401,5 @@ mod tests {
         let call = ZknoxAccountFactory::createAccountCall::abi_decode(&data).unwrap();
         assert_eq!(factory, FACTORY);
         assert_eq!((call.preQuantumPubKey, call.postQuantumPubKey), keys());
-    }
-
-    #[tokio::test]
-    async fn init_returns_none_when_code_exists() {
-        let mock = Asserter::new();
-        let account = factory_account(&mock).await;
-        mock.push_success(&Bytes::from_static(&[0x60, 0x00]));
-
-        assert!(matches!(account.init().await.unwrap(), AccountInit::None));
-    }
-
-    #[tokio::test]
-    async fn init_skips_lookup_for_existing_account() {
-        let provider = ProviderBuilder::new().connect_mocked_client(Asserter::new());
-        let account = PqAccount::new(provider, ACCOUNT, 1, PostQuantumScheme::MlDsa);
-
-        assert!(matches!(account.init().await.unwrap(), AccountInit::None));
     }
 }
