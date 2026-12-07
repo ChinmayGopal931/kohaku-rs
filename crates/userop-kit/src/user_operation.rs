@@ -8,7 +8,7 @@ pub use crate::abis::entry_point::EntryPoint::PackedUserOperation;
 
 /// ERC-4337 UserOperation in unpacked JSON-RPC wire format.
 ///
-/// EntryPoint 0.7 & 0.8
+/// EntryPoint 0.7, 0.8 & 0.9
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[cfg_attr(js, derive(tsify::Tsify))]
 #[cfg_attr(js, tsify(into_wasm_abi, from_wasm_abi))]
@@ -75,6 +75,11 @@ pub struct UserOperation {
     #[cfg_attr(js, tsify(type = "`0x${string}`"))]
     pub paymaster_data: Option<Bytes>,
 
+    /// Paymaster signature, which the v0.9 EntryPoint leaves out of the UserOperation hash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(js, tsify(type = "`0x${string}`"))]
+    pub paymaster_signature: Option<Bytes>,
+
     #[serde(
         rename = "eip7702Auth",
         default,
@@ -104,7 +109,7 @@ impl Eip7702Auth {
 
 /// Gas limits returned by `eth_estimateUserOperationGas`.
 ///
-/// EntryPoint 0.7 & 0.8
+/// EntryPoint 0.7, 0.8 & 0.9
 #[derive(Debug, Copy, Clone, Serialize, Deserialize)]
 #[cfg_attr(js, derive(tsify::Tsify))]
 #[cfg_attr(js, tsify(into_wasm_abi, from_wasm_abi))]
@@ -133,7 +138,7 @@ pub struct UserOperationGasLimits {
 
 /// Receipt returned by `eth_getUserOperationReceipt`.
 ///
-/// EntryPoint 0.7 & 0.8
+/// EntryPoint 0.7, 0.8 & 0.9
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(js, derive(tsify::Tsify))]
 #[cfg_attr(js, tsify(into_wasm_abi, from_wasm_abi))]
@@ -167,7 +172,7 @@ pub struct UserOperationReceipt {
 }
 
 impl UserOperation {
-    /// Returns the packed form the EntryPoint hashes and executes.
+    /// Returns the packed form the EntryPoint executes.
     pub fn to_packed(&self) -> PackedUserOperation {
         self.into()
     }

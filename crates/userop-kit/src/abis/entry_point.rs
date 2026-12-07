@@ -1,9 +1,12 @@
 use alloy::{
-    primitives::{Address, Bytes, U256},
+    primitives::{Address, Bytes, U256, hex},
     sol,
 };
 
 use crate::user_operation::UserOperation;
+
+/// `keccak256("PaymasterSignature")[..8]`, which ends a v0.9 paymaster signature.
+const PAYMASTER_SIG_MAGIC: [u8; 8] = hex!("22e325a297439656");
 
 sol! {
     #[sol(rpc)]
@@ -30,6 +33,17 @@ sol! {
 
 impl From<&UserOperation> for EntryPoint::PackedUserOperation {
     fn from(op: &UserOperation) -> Self {
+        Self::pack(op, false)
+    }
+}
+
+impl EntryPoint::PackedUserOperation {
+    /// Packs `op` as the EntryPoint hashes it, without the v0.9 paymaster signature.
+    pub(crate) fn for_hash(op: &UserOperation) -> Self {
+        Self::pack(op, true)
+    }
+
+    fn pack(op: &UserOperation, for_hash: bool) -> Self {
         let account_gas_limits = pack_u256(op.verification_gas_limit, op.call_gas_limit).into();
         let gas_fees = pack_u256(op.max_priority_fee_per_gas, op.max_fee_per_gas).into();
         let init_code = pack_init_code(op.factory, op.factory_data.clone());
@@ -38,6 +52,8 @@ impl From<&UserOperation> for EntryPoint::PackedUserOperation {
             op.paymaster_verification_gas_limit,
             op.paymaster_post_op_gas_limit,
             op.paymaster_data.clone(),
+            op.paymaster_signature.clone(),
+            for_hash,
         );
 
         EntryPoint::PackedUserOperation {
@@ -72,12 +88,17 @@ fn pack_init_code(factory: Option<Address>, factory_data: Option<Bytes>) -> Byte
     init_code.into()
 }
 
-/// Pack the paymaster address, gas limits, and calldata into the paymasterAndData field.
+/// Pack the paymaster address, gas limits, calldata, and signature into the paymasterAndData field.
+///
+/// A non-empty signature is followed by its length and `PAYMASTER_SIG_MAGIC`. Hashing keeps only
+/// the magic.
 fn pack_paymaster_and_data(
     paymaster: Option<Address>,
     verification_gas_limit: Option<u128>,
     post_op_gas_limit: Option<u128>,
     paymaster_data: Option<Bytes>,
+    paymaster_signature: Option<Bytes>,
+    for_hash: bool,
 ) -> Bytes {
     let Some(paymaster) = paymaster else {
         return Bytes::new();
@@ -88,5 +109,12 @@ fn pack_paymaster_and_data(
     data.extend_from_slice(&verification_gas_limit.unwrap_or_default().to_be_bytes());
     data.extend_from_slice(&post_op_gas_limit.unwrap_or_default().to_be_bytes());
     data.extend_from_slice(&paymaster_data.unwrap_or_default());
+    if let Some(signature) = paymaster_signature.filter(|signature| !signature.is_empty()) {
+        if !for_hash {
+            data.extend_from_slice(&signature);
+            data.extend_from_slice(&(signature.len() as u16).to_be_bytes());
+        }
+        data.extend_from_slice(&PAYMASTER_SIG_MAGIC);
+    }
     data.into()
 }

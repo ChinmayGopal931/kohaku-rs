@@ -45,3 +45,7 @@ alloy = { workspace = true, features = ["signer-local"] }
 insta = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+anyhow = { workspace = true }
+kohaku-fork-kit = { workspace = true }

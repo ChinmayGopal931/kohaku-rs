@@ -1,6 +1,6 @@
 # userop-kit
 
-ERC-4337 UserOperation preparation and bundler client (EntryPoint 0.7 & 0.8).
+ERC-4337 UserOperation preparation and bundler client (EntryPoint 0.7, 0.8 & 0.9).
 
 Supports EIP-7702 delegation, existing smart accounts, and factory deployment.
 

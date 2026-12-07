@@ -29,6 +29,7 @@ use tracing_subscriber::EnvFilter;
 pub struct Fork {
     alto: OnceCell<Alto>,
     entry_point: OnceCell<Address>,
+    entry_point_v09: OnceCell<Address>,
     provider: DynProvider,
     anvil: AnvilInstance,
 }
@@ -52,6 +53,7 @@ impl Fork {
         Ok(Fork {
             alto: OnceCell::new(),
             entry_point: OnceCell::new(),
+            entry_point_v09: OnceCell::new(),
             provider,
             anvil,
         })

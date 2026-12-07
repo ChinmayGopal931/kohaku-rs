@@ -54,13 +54,13 @@ impl SignableUserOperation {
 
     /// Computes the EIP-712 signing hash for this `UserOperation`.
     pub fn signing_hash(&self) -> B256 {
-        PackedUserOperation::from(&self.user_op).eip712_signing_hash(&self.domain())
+        PackedUserOperation::for_hash(&self.user_op).eip712_signing_hash(&self.domain())
     }
 
     /// Returns the EIP-712 payload for external `UserOperation` signing.
     pub fn typed_data(&self) -> TypedData {
         TypedData::from_struct(
-            &PackedUserOperation::from(&self.user_op),
+            &PackedUserOperation::for_hash(&self.user_op),
             Some(self.domain()),
         )
     }
@@ -140,7 +140,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::entry_point::ENTRY_POINT_08;
+    use crate::entry_point::{ENTRY_POINT_08, ENTRY_POINT_09};
 
     #[test]
     fn test_pack() {
@@ -189,6 +189,24 @@ mod tests {
             operation.typed_data().eip712_signing_hash().unwrap(),
             operation.signing_hash()
         );
+    }
+
+    #[test]
+    fn v09_hash_leaves_out_the_paymaster_signature() {
+        let mut operation = test_user_operation();
+        operation.entry_point = ENTRY_POINT_09;
+        operation.user_op.paymaster_signature = Some(Bytes::from_static(b"paymaster signature"));
+        let hash = operation.signing_hash();
+
+        // `getUserOpHash` of the v0.9 EntryPoint on mainnet.
+        assert_eq!(
+            hash,
+            b256!("0xdb4c2b4214925956cc4e5597222bf36e9c3a8d7f7d72ac32195093b899fb8628")
+        );
+        assert_eq!(operation.typed_data().eip712_signing_hash().unwrap(), hash);
+
+        operation.user_op.paymaster_signature = Some(Bytes::from_static(b"another signature"));
+        assert_eq!(operation.signing_hash(), hash);
     }
 
     #[test]
@@ -283,6 +301,7 @@ mod tests {
                 paymaster_verification_gas_limit: Some(20_000),
                 paymaster_post_op_gas_limit: Some(30_000),
                 paymaster_data: Some(Bytes::from_static(b"paymaster data")),
+                paymaster_signature: None,
                 authorization: Default::default(),
             },
             entry_point: ENTRY_POINT_08,

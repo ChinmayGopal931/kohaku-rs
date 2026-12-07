@@ -1,6 +1,6 @@
-//! ERC-4337 `EntryPoint` v0.8 and `Simple7702Account` deployment.
+//! ERC-4337 `EntryPoint` (v0.8 and v0.9) and `Simple7702Account` deployment.
 //!
-//! Both contracts are deployed through the deterministic deployer using the CREATECALL blobs
+//! The contracts are deployed through the deterministic deployer using the CREATECALL blobs
 //! from pimlicolabs/alto's
 //! [e2e tests](https://github.com/pimlicolabs/alto/blob/main/test/e2e/deploy-contracts/constants.ts).
 
@@ -18,6 +18,10 @@ const DETERMINISTIC_DEPLOYER: Address = address!("0x4e59b44847b379578588920ca78f
 const ENTRY_POINT_V08: Address = address!("0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108");
 const ENTRY_POINT_V08_CREATECALL: &str =
     include_str!("../../fixtures/entry_point_v08.createcall.hex");
+
+const ENTRY_POINT_V09: Address = address!("0x433709009B8330FDa32311DF1C2AFA402eD8D009");
+const ENTRY_POINT_V09_CREATECALL: &str =
+    include_str!("../../fixtures/entry_point_v09.createcall.hex");
 
 const SIMPLE_7702_ACCOUNT_V08: Address = address!("0xe6Cae83BdE06E4c305530e199D7217f42808555B");
 const SIMPLE_7702_ACCOUNT_V08_CREATECALL: &str =
@@ -38,6 +42,19 @@ impl Fork {
                 )
                 .await?;
                 Ok(ENTRY_POINT_V08)
+            })
+            .await
+            .copied()
+    }
+
+    /// Deploys the ERC-4337 v0.9 `EntryPoint`.
+    ///
+    /// Returns the `EntryPoint` address.
+    pub async fn entry_point_v09(&self) -> Result<Address, anyhow::Error> {
+        self.entry_point_v09
+            .get_or_try_init(|| async {
+                deploy(&self.provider, ENTRY_POINT_V09_CREATECALL, ENTRY_POINT_V09).await?;
+                Ok(ENTRY_POINT_V09)
             })
             .await
             .copied()

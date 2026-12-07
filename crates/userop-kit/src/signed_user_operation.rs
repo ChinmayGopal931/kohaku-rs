@@ -38,7 +38,7 @@ impl SignedUserOperation {
     #[must_use]
     pub fn hash(&self) -> B256 {
         let domain = entry_point_domain(self.entry_point, self.chain_id);
-        PackedUserOperation::from(&self.user_op).eip712_signing_hash(&domain)
+        PackedUserOperation::for_hash(&self.user_op).eip712_signing_hash(&domain)
     }
 
     /// The EntryPoint for this `UserOperation`.
