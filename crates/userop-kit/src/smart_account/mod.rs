@@ -6,10 +6,12 @@ use alloy::{
 };
 use serde::{Deserialize, Serialize};
 
+mod pq_account;
 mod shared;
 mod simple_7702_account;
 mod simple_account;
 
+pub use pq_account::{PostQuantumScheme, PqAccount, encode_hybrid_signature};
 pub use simple_7702_account::{SIMPLE_7702_ACCOUNT_IMPLEMENTATION_V08, Simple7702Account};
 pub use simple_account::SimpleAccount;
 
@@ -107,6 +109,9 @@ pub enum SmartAccountError {
     /// The account is delegated to an implementation other than its own.
     #[error("Account is already delegated to {0}")]
     AlreadyDelegated(Address),
+    /// The account targets an EntryPoint this crate can't sign for.
+    #[error("Unsupported EntryPoint {0}")]
+    UnsupportedEntryPoint(Address),
     #[error(transparent)]
     Other(Box<dyn std::error::Error + Send + Sync>),
 }

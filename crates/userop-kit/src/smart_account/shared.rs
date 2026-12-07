@@ -6,7 +6,7 @@ use alloy_sol_types::SolCall;
 
 use crate::{
     abis::{base_account::BaseAccount, entry_point::EntryPoint},
-    smart_account::{Call, SmartAccountError},
+    smart_account::{AccountInit, Call, SmartAccountError},
 };
 
 const DELEGATION_PREFIX: [u8; 3] = [0xef, 0x01, 0x00];
@@ -42,6 +42,28 @@ pub fn encode_execute_batch(calls: &[Call]) -> Bytes {
     BaseAccount::executeBatchCall::new((calls,))
         .abi_encode()
         .into()
+}
+
+/// Returns the factory deployment for `address` while it has no code.
+///
+/// Returns [`AccountInit::None`] without reading the chain when `deployment` is `None`.
+pub async fn factory_init<P: Provider>(
+    provider: &P,
+    address: Address,
+    deployment: Option<&(Address, Bytes)>,
+) -> Result<AccountInit, SmartAccountError> {
+    let Some((factory, data)) = deployment else {
+        return Ok(AccountInit::None);
+    };
+
+    if provider.get_code_at(address).await?.is_empty() {
+        Ok(AccountInit::Factory {
+            factory: *factory,
+            data: data.clone(),
+        })
+    } else {
+        Ok(AccountInit::None)
+    }
 }
 
 /// Returns the EOA `account`'s authorization address.

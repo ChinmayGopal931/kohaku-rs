@@ -11,7 +11,7 @@ use crate::{
     entry_point::ENTRY_POINT_08,
     smart_account::{
         AccountInit, Call, ECDSA_STUB_SIGNATURE, SmartAccount, SmartAccountError,
-        shared::{encode_execute_batch, entry_point_nonce},
+        shared::{encode_execute_batch, entry_point_nonce, factory_init},
     },
 };
 
@@ -88,18 +88,7 @@ impl<P: Provider> SmartAccount for SimpleAccount<P> {
     }
 
     async fn init(&self) -> Result<AccountInit, SmartAccountError> {
-        let Some((factory, data)) = &self.deployment else {
-            return Ok(AccountInit::None);
-        };
-
-        if self.provider.get_code_at(self.address).await?.is_empty() {
-            Ok(AccountInit::Factory {
-                factory: *factory,
-                data: data.clone(),
-            })
-        } else {
-            Ok(AccountInit::None)
-        }
+        factory_init(&self.provider, self.address, self.deployment.as_ref()).await
     }
 
     fn stub_signature(&self) -> Bytes {
