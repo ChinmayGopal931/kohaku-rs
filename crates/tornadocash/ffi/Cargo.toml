@@ -1,0 +1,22 @@
+[package]
+name = "kohaku-tornadocash-ffi"
+version = "0.0.1"
+edition = "2024"
+description = "Tornado Cash uniffi bindings"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+alloy = { workspace = true }
+hex = { workspace = true }
+kohaku-tornadocash = { workspace = true }
+rand = { workspace = true }
+thiserror = { workspace = true }
+uniffi = { workspace = true }
+
+[lints]
+workspace = true

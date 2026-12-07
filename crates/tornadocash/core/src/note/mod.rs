@@ -15,7 +15,7 @@ mod secrets;
 ///
 /// Notes are produced when a user deposits funds into a tornadocash pool. They
 /// contain the secret material required to later withdraw the funds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Note {
     pub nullifier: Nullifier,
     pub secret: Secret,
@@ -29,7 +29,7 @@ pub struct Note {
 /// ```text
 /// tornado-{symbol}-{amount}-{chain_id}-0x{nullifier}{secret}
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct NoteString {
     pub note: Note,
     pub symbol: String,

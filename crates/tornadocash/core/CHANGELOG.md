@@ -7,6 +7,7 @@ All notable changes to `kohaku-tornadocash` are documented here. This crate foll
 ### Added
 
 - `Serialize` and `Deserialize` for `Withdrawal`, `ProvenWithdrawal` and `Payer` ([#147](https://github.com/ethereum/kohaku-rs/pull/147))
+- `Hash` for `Note`, `NoteString`, `Nullifier` and `Secret` ([#173](https://github.com/ethereum/kohaku-rs/pull/173))
 
 ### Removed
 

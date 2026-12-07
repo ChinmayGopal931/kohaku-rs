@@ -49,8 +49,8 @@ jobs:
         workspaces: "crates"
 
     - run: nix develop .#ci
-    - run: nix develop .#ci --command bash -c "cd crates && cargo check --target wasm32-unknown-unknown --workspace --exclude kohaku-fork-kit --exclude kohaku-tor-rpc --lib"
-    - run: nix develop .#ci --command bash -c "cd crates && cargo clippy --target wasm32-unknown-unknown --workspace --exclude kohaku-fork-kit --exclude kohaku-tor-rpc --lib -- -D warnings"
+    - run: nix develop .#ci --command bash -c "cd crates && cargo check --target wasm32-unknown-unknown --workspace --exclude kohaku-fork-kit --exclude kohaku-tor-rpc --exclude kohaku-tornadocash-ffi --lib"
+    - run: nix develop .#ci --command bash -c "cd crates && cargo clippy --target wasm32-unknown-unknown --workspace --exclude kohaku-fork-kit --exclude kohaku-tor-rpc --exclude kohaku-tornadocash-ffi --lib -- -D warnings"
 
   check-macos:
     runs-on: macos-latest
