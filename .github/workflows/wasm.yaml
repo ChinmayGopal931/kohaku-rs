@@ -25,10 +25,14 @@ jobs:
             package: kohaku-tornadocash-wasm
             artifact: kohaku_tornadocash_wasm
             output: tornadocash-wasm
+            profile: release
+            build-flags: --release
           - name: Railgun
             package: kohaku-railgun-wasm
             artifact: kohaku_railgun_wasm
             output: railgun-wasm
+            profile: debug
+            build-flags: ""
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
@@ -42,7 +46,7 @@ jobs:
 
       - name: Build WASM bindings
         run: >-
-          nix develop .#ci --command cargo build --locked --manifest-path crates/Cargo.toml
+          nix develop .#ci --command cargo build ${{ matrix.build-flags }} --locked --manifest-path crates/Cargo.toml
           -p ${{ matrix.package }} --target wasm32-unknown-unknown
           --target-dir crates/target
 
@@ -64,15 +68,21 @@ jobs:
           --target wasm32-unknown-unknown --target-dir crates/target
 
       - name: Generate Node bindings
+        if: matrix.name == 'Railgun'
         run: >-
-          nix develop .#ci --command wasm-bindgen crates/target/wasm32-unknown-unknown/debug/${{ matrix.artifact }}.wasm
+          nix develop .#ci --command wasm-bindgen crates/target/wasm32-unknown-unknown/${{ matrix.profile }}/${{ matrix.artifact }}.wasm
           --target nodejs --out-dir crates/target/${{ matrix.output }}-node
 
       - name: Generate browser bindings
+        if: matrix.name == 'Railgun'
         run: >-
-          nix develop .#ci --command wasm-bindgen crates/target/wasm32-unknown-unknown/debug/${{ matrix.artifact }}.wasm
+          nix develop .#ci --command wasm-bindgen crates/target/wasm32-unknown-unknown/${{ matrix.profile }}/${{ matrix.artifact }}.wasm
           --target web --out-dir crates/target/${{ matrix.output }}-web
 
       - name: Smoke test Railgun Node bindings
         if: matrix.name == 'Railgun'
         run: node crates/railgun/wasm/tests/node-smoke.cjs
+
+      - name: Benchmark Tornado Node and browser bindings
+        if: matrix.name == 'Tornado'
+        run: nix develop .#ci --command just --justfile crates/tornadocash/wasm/justfile chromium bench

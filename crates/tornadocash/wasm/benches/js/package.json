@@ -1,0 +1,10 @@
+{
+  "name": "kohaku-tornadocash-wasm-benchmarks",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "vitest": "5.0.3",
+    "@vitest/browser-playwright": "5.0.3",
+    "playwright": "1.63.0"
+  }
+}

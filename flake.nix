@@ -90,6 +90,7 @@
               alto
               tornadocashRelayer
               redis
+              just
 
               # alloy's hyper feature pulls hyper-tls, which links OpenSSL on Linux.
               pkg-config

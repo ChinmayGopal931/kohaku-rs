@@ -11,3 +11,7 @@ Typescript bindings for `kohaku-tornadocash` and its sibling crates.
 [`paymaster`]: https://docs.rs/kohaku-tornadocash-paymaster/latest/
 [`keychain`]: https://docs.rs/kohaku-tornadocash-keychain/latest/
 [`wasm`]: https://docs.rs/kohaku-tornadocash-wasm/latest/
+
+## Benchmarks
+
+tornadocash-wasm includes vitest benchmarks exercising the release bindings in Node and Chromium. See [sdk.bench.mjs](./benches/js/sdk.bench.mjs) for more information.
