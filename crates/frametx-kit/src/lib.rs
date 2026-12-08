@@ -3,6 +3,7 @@
 
 pub mod constants;
 pub mod mempool;
+pub mod node;
 mod prefix;
 mod proof;
 pub mod signer;
