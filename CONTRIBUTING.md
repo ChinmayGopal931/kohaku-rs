@@ -4,9 +4,11 @@ Thank you for reading our contributing guidelines! We're happy to have contribut
 
 ## Submitting Changes
 
-Please create a pull request for any changes you'd like to make. Pull requests should be made against either the `main` branch or an `experiment/*` branch. When writing pull requests, please include a clear description of your changes, the motivation behind them, and any relevant context. If your changes are related to a specific issue, please reference that issue in your pull request.
+- **Existing issues:** comment on an unassigned issue with a short description of your approach, including any public API changes. A maintainer may assign it to you. PRs for issues not assigned to you may be closed.
+- **New features or changes:** open an issue to discuss the design first. PRs that change public APIs without prior discussion may be closed.
+- **Small fixes** that don't change public APIs can be submitted directly.
 
-Smaller & more focused pull requests are easier to review and merge, so please stay concise. Two or three isolated small pull requests are better than one doing everything at once.
+PRs should target `main` or an `experiment/*` branch, with a clear description that references any related issue. Keep PRs small and focused. Several small PRs are better than one large one.
 
 ### Experiments
 
