@@ -21,6 +21,7 @@ Kohaku-rs is a collection of rust crates for working with Ethereum privacy proto
 - [`kohaku-tornadocash`](./crates/tornadocash/core/) - [tornadocash](https://tornadocash.eth.limo/) client library.
 - [`kohaku-railgun`](./crates/railgun/core/) - [Railgun](https://docs.railgun.org/wiki) privacy protocol client library.
 - [`kohaku-userop-kit`](./crates/userop-kit/) - 4337 user operation builder, signer, and paymaster library.
+- [`kohaku-frametx-kit`](./crates/frametx-kit/) - EIP-8141 frame transaction builder, signer, and mempool checks.
 - [`kohaku-merkle-tree`](./crates/merkle-tree/) - Generic merkle tree implementation.
 - [`kohaku-fork-kit`](./crates/fork-kit/) - Forking kit for testing and development of kohaku-rs crates.
 - [`kohaku-tor-rpc`](./crates/tor-rpc/) - Alloy JSON-RPC over Arti, with shared or session-isolated circuits.
