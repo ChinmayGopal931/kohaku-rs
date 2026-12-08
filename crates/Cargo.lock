@@ -5269,6 +5269,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "keccak256"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=9d84a9bf3f07f812c6ad7b7126787defa8db61f4#9d84a9bf3f07f812c6ad7b7126787defa8db61f4"
+
+[[package]]
 name = "kem"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5328,9 +5333,11 @@ dependencies = [
  "async-trait",
  "cfg_aliases",
  "getrandom 0.2.17",
+ "lean_sphincs",
  "p256",
  "thiserror 2.0.20",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -5788,6 +5795,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
 dependencies = [
  "spin",
+]
+
+[[package]]
+name = "lean_sphincs"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=9d84a9bf3f07f812c6ad7b7126787defa8db61f4#9d84a9bf3f07f812c6ad7b7126787defa8db61f4"
+dependencies = [
+ "keccak256",
 ]
 
 [[package]]

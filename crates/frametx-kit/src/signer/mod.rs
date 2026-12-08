@@ -7,10 +7,17 @@ use crate::{
     tx::{Frame, FrameTransaction},
 };
 
+#[cfg(feature = "leansphincs")]
+mod leansphincs;
 #[cfg(feature = "p256")]
 mod p256;
 mod secp256k1;
 
+#[cfg(feature = "leansphincs")]
+pub use zeroize::Zeroizing;
+
+#[cfg(feature = "leansphincs")]
+pub use self::leansphincs::LeanSphincsSigner;
 #[cfg(feature = "p256")]
 pub use self::p256::P256Signer;
 pub use self::secp256k1::Secp256k1Signer;

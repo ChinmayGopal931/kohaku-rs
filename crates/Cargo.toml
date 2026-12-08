@@ -90,6 +90,8 @@ kohaku-railgun-poi = { path = "railgun/poi" }
 kohaku-railgun-sync = { path = "railgun/sync" }
 kohaku-railgun-paymaster = { path = "railgun/paymaster" }
 kohaku-railgun-wasm = { path = "railgun/wasm" }
+# leanVM bindings-v0.22.0
+lean_sphincs = { git = "https://github.com/leanEthereum/leanVM.git", rev = "9d84a9bf3f07f812c6ad7b7126787defa8db61f4" }
 num-bigint = "0.5.1"
 num-traits = "0.2.19"
 p256 = { version = "0.13.2", default-features = false }

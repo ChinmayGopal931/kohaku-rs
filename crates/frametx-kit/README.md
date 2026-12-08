@@ -52,4 +52,5 @@ let raw = tx.encoded_2718();
 
 ## Features
 
+- `leansphincs`: `LeanSphincsSigner`, a proof signer for the leanSPHINCS protocol verifier. It wraps the `lean_sphincs` crate of [leanVM](https://github.com/leanEthereum/leanVM), a git dependency pinned to one commit and tested against the `EthLib` vectors of the commit the specification names.
 - `p256`: `P256Signer`, a proof signer for the P-256 protocol verifier.
