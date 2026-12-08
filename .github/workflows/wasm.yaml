@@ -18,6 +18,9 @@ jobs:
     name: Tornado WASM bindings
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: nix develop .#ci --command bash -eo pipefail {0}
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
@@ -31,34 +34,37 @@ jobs:
 
       - name: Build WASM bindings
         run: >-
-          nix develop .#ci --command cargo build --release --locked --manifest-path crates/Cargo.toml
+          cargo build --release --locked --manifest-path crates/Cargo.toml
           -p kohaku-tornadocash-wasm --target wasm32-unknown-unknown
           --target-dir crates/target
 
       - name: Lint WASM bindings
         run: >-
-          nix develop .#ci --command cargo clippy --locked --manifest-path crates/Cargo.toml
+          cargo clippy --locked --manifest-path crates/Cargo.toml
           -p kohaku-tornadocash-wasm --target wasm32-unknown-unknown
           --target-dir crates/target --no-deps -- -D warnings
 
       - name: Test native conversions
         run: >-
-          nix develop .#ci --command cargo test --locked --manifest-path crates/Cargo.toml
+          cargo test --locked --manifest-path crates/Cargo.toml
           -p kohaku-tornadocash-wasm --lib --target-dir crates/target
 
       - name: Test WASM bindings
         run: >-
-          nix develop .#ci --command cargo test --release --locked --manifest-path crates/Cargo.toml
+          cargo test --release --locked --manifest-path crates/Cargo.toml
           -p kohaku-tornadocash-wasm --lib
           --target wasm32-unknown-unknown --target-dir crates/target
 
       - name: Benchmark Tornado Node and browser bindings
-        run: nix develop .#ci --command just --justfile crates/tornadocash/wasm/justfile chromium bench
+        run: just --justfile crates/tornadocash/wasm/justfile chromium bench
 
   railgun:
     name: Railgun WASM bindings
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: nix develop .#ci --command bash -eo pipefail {0}
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
@@ -72,35 +78,35 @@ jobs:
 
       - name: Build WASM bindings
         run: >-
-          nix develop .#ci --command cargo build --locked --manifest-path crates/Cargo.toml
+          cargo build --locked --manifest-path crates/Cargo.toml
           -p kohaku-railgun-wasm --target wasm32-unknown-unknown
           --target-dir crates/target
 
       - name: Lint WASM bindings
         run: >-
-          nix develop .#ci --command cargo clippy --locked --manifest-path crates/Cargo.toml
+          cargo clippy --locked --manifest-path crates/Cargo.toml
           -p kohaku-railgun-wasm --target wasm32-unknown-unknown
           --target-dir crates/target --no-deps -- -D warnings
 
       - name: Test native conversions
         run: >-
-          nix develop .#ci --command cargo test --locked --manifest-path crates/Cargo.toml
+          cargo test --locked --manifest-path crates/Cargo.toml
           -p kohaku-railgun-wasm --lib --target-dir crates/target
 
       - name: Test WASM bindings
         run: >-
-          nix develop .#ci --command cargo test --release --locked --manifest-path crates/Cargo.toml
+          cargo test --release --locked --manifest-path crates/Cargo.toml
           -p kohaku-railgun-wasm --lib
           --target wasm32-unknown-unknown --target-dir crates/target
 
       - name: Generate Node bindings
         run: >-
-          nix develop .#ci --command wasm-bindgen crates/target/wasm32-unknown-unknown/debug/kohaku_railgun_wasm.wasm
+          wasm-bindgen crates/target/wasm32-unknown-unknown/debug/kohaku_railgun_wasm.wasm
           --target nodejs --out-dir crates/target/railgun-wasm-node
 
       - name: Generate browser bindings
         run: >-
-          nix develop .#ci --command wasm-bindgen crates/target/wasm32-unknown-unknown/debug/kohaku_railgun_wasm.wasm
+          wasm-bindgen crates/target/wasm32-unknown-unknown/debug/kohaku_railgun_wasm.wasm
           --target web --out-dir crates/target/railgun-wasm-web
 
       - name: Smoke test Railgun Node bindings

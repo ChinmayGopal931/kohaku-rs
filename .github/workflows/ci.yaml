@@ -13,6 +13,9 @@ env:
 jobs:
   test-native:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: nix develop .#ci --command bash -eo pipefail {0}
     steps:
     - uses: actions/checkout@v4
     - uses: cachix/install-nix-action@v31
@@ -24,19 +27,22 @@ jobs:
       with:
         workspaces: "crates"
 
-    - run: nix develop .#ci
-    - run: nix develop .#ci --command bash -c "cd crates && cargo check --all-targets --all-features"
-    - run: nix develop .#ci --command bash -c "cd crates && cargo clippy --all-targets --all-features -- -D warnings"
-    - run: nix develop .#ci --command bash -c "cd crates && cargo test --all-targets --all-features --release"
+    - name: Build nix shell
+      run: "true"
+    - run: cd crates && cargo check --all-targets --all-features
+    - run: cd crates && cargo clippy --all-targets --all-features -- -D warnings
+    - run: cd crates && cargo test --all-targets --all-features --release
     # Service-backed and separately provisioned POI tests remain opt-in.
     - run: >-
-        nix develop .#ci --command bash -c
-        "cd crates && cargo test --workspace --tests --all-features --release -- --ignored
+        cd crates && cargo test --workspace --tests --all-features --release -- --ignored
         --skip sync_utxo::test_sync_utxo --skip sync_txid::test_sync_txid
-        --skip transact_poi::test_transact_poi --skip provider::fresh_proof_tests::"
+        --skip transact_poi::test_transact_poi --skip provider::fresh_proof_tests::
 
   test-wasm:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: nix develop .#ci --command bash -eo pipefail {0}
     steps:
     - uses: actions/checkout@v4
     - uses: cachix/install-nix-action@v31
@@ -48,12 +54,16 @@ jobs:
       with:
         workspaces: "crates"
 
-    - run: nix develop .#ci
-    - run: nix develop .#ci --command bash -c "cd crates && cargo check --target wasm32-unknown-unknown --workspace --exclude kohaku-fork-kit --exclude kohaku-tor-rpc --exclude kohaku-tornadocash-ffi --lib"
-    - run: nix develop .#ci --command bash -c "cd crates && cargo clippy --target wasm32-unknown-unknown --workspace --exclude kohaku-fork-kit --exclude kohaku-tor-rpc --exclude kohaku-tornadocash-ffi --lib -- -D warnings"
+    - name: Build nix shell
+      run: "true"
+    - run: cd crates && cargo check --target wasm32-unknown-unknown --workspace --exclude kohaku-fork-kit --exclude kohaku-tor-rpc --exclude kohaku-tornadocash-ffi --lib
+    - run: cd crates && cargo clippy --target wasm32-unknown-unknown --workspace --exclude kohaku-fork-kit --exclude kohaku-tor-rpc --exclude kohaku-tornadocash-ffi --lib -- -D warnings
 
   check-macos:
     runs-on: macos-latest
+    defaults:
+      run:
+        shell: nix develop .#ci --command bash -eo pipefail {0}
     steps:
     - uses: actions/checkout@v4
     - uses: cachix/install-nix-action@v31
@@ -65,7 +75,8 @@ jobs:
       with:
         workspaces: "crates"
 
-    - run: nix develop .#ci
-    - run: nix develop .#ci --command bash -c "cd crates && cargo build --all-targets --all-features"
-    - run: nix develop .#ci --command bash -c "cd crates && cargo check --all-targets --all-features"
-    - run: nix develop .#ci --command bash -c "cd crates && cargo clippy --all-targets --all-features -- -D warnings"
+    - name: Build nix shell
+      run: "true"
+    - run: cd crates && cargo build --all-targets --all-features
+    - run: cd crates && cargo check --all-targets --all-features
+    - run: cd crates && cargo clippy --all-targets --all-features -- -D warnings
